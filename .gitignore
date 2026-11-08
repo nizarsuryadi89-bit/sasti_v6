@@ -1,0 +1,90 @@
+.DS_Store
+**/.DS_Store
+
+# Archives & Compiled binaries
+*.zip
+*.tar.gz
+*.tgz
+*.rar
+*.7z
+*.apk
+*.aab
+
+# Database dumps & SQL
+*.sql
+*.sqlite
+
+# Application logs & cache
+application/cache/*
+!application/cache/index.html
+application/logs/*
+!application/logs/index.html
+!application/*/.htaccess
+
+# Private Web Push credentials and isolated dependencies
+/application/config/pwa_keys.php
+/application/third_party/web-push/vendor/
+/application/cache/pwa-sender.lock
+
+# Vendor & Composer
+composer.lock
+/vendor/
+
+# User uploads & heavy dynamic user data
+assets/foto_siswa/*
+!assets/foto_siswa/.gitkeep
+assets/uploads/*
+!assets/uploads/.gitkeep
+!assets/uploads/absensi/.gitkeep
+!assets/uploads/izin_keluar/.gitkeep
+!assets/uploads/jurnal/.gitkeep
+assets/bukti_reward/*
+!assets/bukti_reward/.gitkeep
+assets/materi_respon/*
+!assets/materi_respon/.gitkeep
+uploads/*
+!uploads/.gitkeep
+downloads/*
+!downloads/.gitkeep
+
+# Flutter & Dart (mobile_flutter)
+mobile_flutter/.dart_tool/
+mobile_flutter/.flutter-plugins-dependencies
+mobile_flutter/.pub-cache/
+mobile_flutter/.pub/
+mobile_flutter/build/
+mobile_flutter/android/.gradle/
+mobile_flutter/android/local.properties
+mobile_flutter/android/app/debug/
+mobile_flutter/android/app/profile/
+mobile_flutter/android/app/release/
+mobile_flutter/ios/Flutter/Generated.xcconfig
+mobile_flutter/ios/Flutter/flutter_export_environment.sh
+mobile_flutter/ios/.symlinks/
+mobile_flutter/ios/Pods/
+**/build/
+**/.dart_tool/
+
+# IDE & Editor Files
+.vscode/
+.idea/
+*.iml
+*.ipr
+*.iws
+/nbproject/
+*.sublime-workspace
+*.sublime-project
+*.tmlanguage.cache
+*.tmPreferences.cache
+*.stTheme.cache
+
+# Tests
+/tests/tests/
+/tests/results/
+tests/mocks/database/ci_test.sqlite
+
+# User Guide Build
+user_guide_src/build/*
+user_guide_src/cilexer/build/*
+user_guide_src/cilexer/dist/*
+user_guide_src/cilexer/pycilexer.egg-info/*

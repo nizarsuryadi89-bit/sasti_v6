@@ -1,0 +1,9 @@
+# Apply to the VirtualHost for siaga.sman4-tsm.sch.id after deploying the PWA.
+SetEnv APP_BASE_URL https://siaga.sman4-tsm.sch.id/
+SetEnv PWA_VAPID_SUBJECT https://siaga.sman4-tsm.sch.id/
+
+# Enable only after SQL tables, stable VAPID keys, dependencies and cron are ready.
+# SetEnv PWA_PUSH_ENABLED 1
+
+# Apache SetEnv values do not automatically reach cron. Set equivalent environment
+# variables in the cron environment or a protected server-side wrapper.

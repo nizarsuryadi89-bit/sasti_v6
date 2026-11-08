@@ -1,0 +1,34 @@
+<?php
+$conn = new mysqli('127.0.0.1', 'root', '', 'db_sasti_v5');
+if ($conn->connect_error) {
+    die("Connection failed: " . $conn->connect_error);
+}
+
+$sqls = [
+    "CREATE TABLE IF NOT EXISTS `tbl_sesi_ekskul` (
+      `sesi_id` int(11) NOT NULL AUTO_INCREMENT,
+      `ekskul_id` int(11) NOT NULL,
+      `token` varchar(64) NOT NULL,
+      `dibuka_oleh` int(11) NOT NULL,
+      `waktu_buka` datetime NOT NULL,
+      `waktu_tutup` datetime NOT NULL,
+      `status` enum('aktif','tutup') NOT NULL DEFAULT 'aktif',
+      PRIMARY KEY (`sesi_id`),
+      UNIQUE KEY `token` (`token`),
+      KEY `ekskul_status` (`ekskul_id`,`status`)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Sesi QR Absensi Ekskul'",
+    
+    "ALTER TABLE `tbl_absen_ekskul` ADD COLUMN IF NOT EXISTS `sesi_id` int(11) NULL AFTER `ekskul_id`",
+    "ALTER TABLE `tbl_absen_ekskul` ADD COLUMN IF NOT EXISTS `metode` varchar(20) NOT NULL DEFAULT 'manual' AFTER `status`",
+    "ALTER TABLE `tbl_absen_ekskul` ADD COLUMN IF NOT EXISTS `ip_address` varchar(45) NULL AFTER `metode`"
+];
+
+foreach ($sqls as $sql) {
+    if ($conn->query($sql) === TRUE) {
+        echo "Success: " . substr($sql, 0, 50) . "...\n";
+    } else {
+        echo "Error: " . $conn->error . "\n";
+    }
+}
+$conn->close();
+?>

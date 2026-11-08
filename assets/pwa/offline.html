@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#002366">
+  <title>Koneksi Terputus — SMAN 4 Tasikmalaya</title>
+  <link rel="icon" type="image/png" href="../web/favicon.png">
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      background: linear-gradient(135deg, #001744 0%, #002366 100%);
+      color: #0f172a;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    }
+    .card {
+      max-width: 460px;
+      width: 100%;
+      padding: 40px 32px;
+      border-radius: 24px;
+      background: white;
+      text-align: center;
+      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.25);
+    }
+    .logo {
+      width: 80px;
+      height: 80px;
+      object-fit: contain;
+      margin-bottom: 20px;
+    }
+    .badge {
+      display: inline-block;
+      padding: 6px 14px;
+      background: #fef3c7;
+      color: #b45309;
+      font-weight: 700;
+      font-size: 11px;
+      letter-spacing: 1px;
+      border-radius: 999px;
+      text-transform: uppercase;
+      margin-bottom: 14px;
+    }
+    h1 {
+      font-size: 22px;
+      font-weight: 800;
+      color: #002366;
+      margin-bottom: 12px;
+      line-height: 1.3;
+    }
+    p {
+      color: #64748b;
+      font-size: 14px;
+      line-height: 1.6;
+      margin-bottom: 26px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      width: 100%;
+      border: 0;
+      border-radius: 999px;
+      padding: 14px 24px;
+      background: #002366;
+      color: #ffffff;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.2s;
+      box-shadow: 0 4px 12px rgba(0, 35, 102, 0.2);
+    }
+    .btn:hover {
+      background: #001744;
+      transform: translateY(-2px);
+    }
+    .btn-secondary {
+      background: #f1f5f9;
+      color: #475569;
+      box-shadow: none;
+      margin-top: 10px;
+    }
+    .btn-secondary:hover {
+      background: #e2e8f0;
+      transform: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <img src="icon-192.png" alt="SMAN 4 Tasikmalaya" class="logo" onerror="this.src='../web/logo_web.png'">
+    <div>
+      <span class="badge">Mode Offline</span>
+    </div>
+    <h1>Koneksi Internet Terputus</h1>
+    <p>Aplikasi SMAN 4 Tasikmalaya tidak dapat terhubung ke server saat ini. Halaman yang pernah Anda buka tetap tersimpan di memori aplikasi.</p>
+    <button type="button" class="btn" onclick="window.location.reload()">
+      Muat Ulang Halaman
+    </button>
+    <button type="button" class="btn btn-secondary" onclick="window.history.back()">
+      Kembali ke Halaman Sebelumnya
+    </button>
+  </div>
+</body>
+</html>

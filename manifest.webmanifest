@@ -1,0 +1,81 @@
+{
+  "name": "SMAN 4 Tasikmalaya - Patas Teratas",
+  "short_name": "SMAN 4 TSM",
+  "description": "Website Resmi dan Portal Terpadu SMA Negeri 4 Tasikmalaya (Patas Teratas Patas Berkualitas)",
+  "id": "/",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#001744",
+  "theme_color": "#002366",
+  "lang": "id",
+  "dir": "ltr",
+  "categories": ["education", "news"],
+  "icons": [
+    {
+      "src": "assets/pwa/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/pwa/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "assets/pwa/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/pwa/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "assets/pwa/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    },
+    {
+      "src": "assets/web/favicon.png",
+      "sizes": "64x64",
+      "type": "image/png"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Berita & Warta",
+      "short_name": "Warta",
+      "description": "Berita terkini SMAN 4 Tasikmalaya",
+      "url": "web/berita",
+      "icons": [{ "src": "assets/pwa/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Pengumuman Resmi",
+      "short_name": "Pengumuman",
+      "description": "Pengumuman resmi sekolah",
+      "url": "web/pengumuman",
+      "icons": [{ "src": "assets/pwa/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Ekstrakurikuler",
+      "short_name": "Ekskul",
+      "description": "Daftar ekskul dan pembina",
+      "url": "web/ekskul",
+      "icons": [{ "src": "assets/pwa/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Portal SASTI PATAS",
+      "short_name": "SASTI",
+      "description": "Login ke Portal SASTI",
+      "url": "auth",
+      "icons": [{ "src": "assets/pwa/icon-192.png", "sizes": "192x192" }]
+    }
+  ]
+}

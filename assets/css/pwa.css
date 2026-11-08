@@ -1,0 +1,9 @@
+.sasti-pwa-tools { position: fixed; left: max(12px, env(safe-area-inset-left)); bottom: calc(100px + env(safe-area-inset-bottom)); z-index: 1040; max-width: min(330px, calc(100vw - 24px)); padding: 12px; border: 1px solid #e2e8f0; border-radius: 16px; background: #fff; color: #0f172a; box-shadow: 0 8px 30px #0f172a18; font: 13px/1.5 system-ui, sans-serif; }
+.sasti-pwa-tools[hidden], .sasti-pwa-tools [hidden] { display: none !important; }
+.sasti-pwa-tools p { margin: 0 26px 8px 0; font: inherit; }
+.sasti-pwa-tools button { padding: 8px 12px; border: 0; border-radius: 8px; background: #0f172a; color: #fff; font: inherit; cursor: pointer; }
+.sasti-pwa-tools button + button { margin-left: 6px; }
+.sasti-pwa-tools button:focus-visible { outline: 3px solid #818cf8; outline-offset: 2px; }
+.sasti-pwa-tools .sasti-pwa-close { position: absolute; top: 5px; right: 5px; background: transparent; color: #475569; padding: 4px 8px; }
+.sasti-pwa-tools button:disabled { opacity: .6; cursor: wait; }
+@media print { .sasti-pwa-tools { display: none !important; } }
