@@ -745,30 +745,47 @@ class Kuis_model extends CI_Model {
     }
 
     public function beri_remedial($hasil_id, $waktu_selesai_remedial) {
-        // Ambil data hasil lama
-        $hasil_lama = $this->db->get_where('tbl_kuis_hasil', ['id' => $hasil_id])->row_array();
-        if (!$hasil_lama) return false;
+        $hasil_id = (int) $hasil_id;
+        if ($hasil_id < 1 || empty($waktu_selesai_remedial)) return false;
 
-        $this->db->trans_start();
+        $this->db->trans_begin();
+
+        $hasil_lama = $this->db->get_where('tbl_kuis_hasil', ['id' => $hasil_id])->row_array();
+        if (!$hasil_lama) {
+            $this->db->trans_rollback();
+            return false;
+        }
 
         // 1. Pindahkan ke arsip
-        // hapus id agar auto increment di arsip bisa jalan sendiri (opsional tapi aman)
         $arsip_data = $hasil_lama;
-        $this->db->insert('tbl_kuis_hasil_arsip', $arsip_data);
+        unset($arsip_data['id']);
+        if (!$this->db->insert('tbl_kuis_hasil_arsip', $arsip_data)) {
+            $this->db->trans_rollback();
+            return false;
+        }
 
         // 2. Hapus dari tbl_kuis_hasil agar status siswa menjadi belum mengerjakan
-        $this->db->delete('tbl_kuis_hasil', ['id' => $hasil_id]);
+        if (!$this->db->delete('tbl_kuis_hasil', ['id' => $hasil_id])) {
+            $this->db->trans_rollback();
+            return false;
+        }
 
         // 3. Masukkan ke tbl_kuis_remedial sebagai whitelist batas waktu
-        $this->db->insert('tbl_kuis_remedial', [
+        if (!$this->db->insert('tbl_kuis_remedial', [
             'kuis_id' => $hasil_lama['kuis_id'],
             'siswa_nim' => $hasil_lama['siswa_nim'],
             'waktu_selesai_remedial' => $waktu_selesai_remedial
-        ]);
+        ])) {
+            $this->db->trans_rollback();
+            return false;
+        }
 
-        $this->db->trans_complete();
+        if ($this->db->trans_status() === false) {
+            $this->db->trans_rollback();
+            return false;
+        }
 
-        return $this->db->trans_status();
+        return $this->db->trans_commit();
     }
 
     public function get_remedial_status($kuis_id, $nim) {

@@ -3339,15 +3339,20 @@ class Akademik extends CI_Controller
         }
 
         $hasil_id = $this->input->post('hasil_id');
-        $waktu_selesai = $this->input->post('waktu_selesai'); // YYYY-MM-DD\THH:MM
+        $waktu_selesai = trim((string) $this->input->post('waktu_selesai')); // YYYY-MM-DD\THH:MM
 
-        if (!$hasil_id || !$waktu_selesai) {
-            $this->output->set_content_type('application/json')->set_output(json_encode(['status' => false, 'message' => 'Data tidak lengkap']));
+        if (!ctype_digit((string) $hasil_id) || (int) $hasil_id < 1 || $waktu_selesai === '') {
+            $this->output->set_status_header(400)->set_content_type('application/json')->set_output(json_encode(['status' => false, 'message' => 'Data remedial tidak valid']));
             return;
         }
 
-        // Format waktu untuk MySQL
-        $waktu_db = date('Y-m-d H:i:s', strtotime($waktu_selesai));
+        $waktu = DateTime::createFromFormat('!Y-m-d\\TH:i', $waktu_selesai);
+        if (!$waktu || $waktu->format('Y-m-d\\TH:i') !== $waktu_selesai) {
+            $this->output->set_status_header(400)->set_content_type('application/json')->set_output(json_encode(['status' => false, 'message' => 'Format batas waktu remedial tidak valid']));
+            return;
+        }
+
+        $waktu_db = $waktu->format('Y-m-d H:i:s');
 
         $ok = $this->Kuis_model->beri_remedial($hasil_id, $waktu_db);
 
