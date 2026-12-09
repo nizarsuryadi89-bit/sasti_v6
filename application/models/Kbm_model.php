@@ -169,6 +169,11 @@ class Kbm_model extends CI_Model
     /**
      * Ambil data jadwal rombel pada tanggal tertentu beserta status monitoring KBM-nya
      */
+    /**
+     * Ambil data jadwal rombel pada tanggal tertentu beserta status monitoring KBM-nya.
+     * Secara otomatis mendeteksi kehadiran guru jika guru sudah melakukan absensi siswa di kelas
+     * (baik Absensi Mapel, Absensi PPP, maupun Jurnal PPP), tanpa harus menunggu input dari siswa.
+     */
     public function get_jadwal_hari_ini($rombel_id, $tanggal = null)
     {
         if (empty($tanggal)) {
@@ -197,13 +202,22 @@ class Kbm_model extends CI_Model
             mk.keterangan as kbm_keterangan,
             mk.reported_by,
             mk.updated_at as kbm_waktu_lapor,
-            s_reporter.nama as nama_reporter
+            s_reporter.nama as nama_reporter,
+            am.jml_absen_mapel,
+            ap.jml_absen_ppp,
+            jp.jml_jurnal_ppp
         ');
         $this->db->from('tbl_jadwal j');
         $this->db->join('tbl_mapel m', 'j.mapel_id = m.id', 'inner');
         $this->db->join('tbl_guru g', 'j.guru_id = g.guru_id', 'left');
         $this->db->join('tbl_monitoring_kbm mk', "mk.jadwal_id = j.id AND mk.tanggal = '{$tanggal}'", 'left');
         $this->db->join('tbl_siswa s_reporter', 'mk.reported_by = s_reporter.nim', 'left');
+
+        // Cek riwayat absensi guru di kelas pada tanggal ini
+        $this->db->join("(SELECT mapel_id, rombel_id, COUNT(*) as jml_absen_mapel FROM tbl_absensi_mapel WHERE tanggal = '{$tanggal}' GROUP BY mapel_id, rombel_id) am", "am.mapel_id = j.mapel_id AND am.rombel_id = j.rombel_id", 'left');
+        $this->db->join("(SELECT jadwal_id, COUNT(*) as jml_absen_ppp FROM tbl_absensi_ppp WHERE tanggal = '{$tanggal}' GROUP BY jadwal_id) ap", "ap.jadwal_id = j.id", 'left');
+        $this->db->join("(SELECT jadwal_id, COUNT(*) as jml_jurnal_ppp FROM tbl_jurnal_ppp WHERE tanggal = '{$tanggal}' GROUP BY jadwal_id) jp", "jp.jadwal_id = j.id", 'left');
+
         $this->db->where('j.rombel_id', $rombel_id);
         
         // Filter hari (hari utama atau hari ke-2)
@@ -217,7 +231,7 @@ class Kbm_model extends CI_Model
         
         $results = $this->db->get()->result();
 
-        // Normalisasi jam untuk hari yang cocok
+        // Normalisasi jam & validasi kehadiran otomatis jika guru sudah absen
         foreach ($results as &$row) {
             if ($row->hari == $hari) {
                 $row->jam_efektif_mulai = $row->jam_mulai;
@@ -226,10 +240,200 @@ class Kbm_model extends CI_Model
                 $row->jam_efektif_mulai = $row->jam_mulai_2;
                 $row->jam_efektif_selesai = $row->jam_selesai_2;
             }
+
+            // Jika guru sudah melakukan absensi di kelas (Mapel, PPP, Jurnal), otomatis tandai guru hadir/masuk
+            $guru_sudah_absen = (!empty($row->jml_absen_mapel) && $row->jml_absen_mapel > 0)
+                             || (!empty($row->jml_absen_ppp) && $row->jml_absen_ppp > 0)
+                             || (!empty($row->jml_jurnal_ppp) && $row->jml_jurnal_ppp > 0);
+
+            if ($guru_sudah_absen) {
+                $row->kbm_status = 'masuk';
+                $row->is_auto_absen = true;
+                if (empty($row->kbm_keterangan)) {
+                    if (!empty($row->jml_absen_mapel)) {
+                        $row->kbm_keterangan = 'Hadir di kelas (' . $row->jml_absen_mapel . ' siswa diabsen guru)';
+                    } elseif (!empty($row->jml_absen_ppp)) {
+                        $row->kbm_keterangan = 'Hadir di kelas (' . $row->jml_absen_ppp . ' siswa diabsen PPP)';
+                    } else {
+                        $row->kbm_keterangan = 'Hadir di kelas (Jurnal PPP diisi guru)';
+                    }
+                }
+                if (empty($row->nama_reporter)) {
+                    $row->nama_reporter = $row->guru_namalengkap ?? 'Guru Pengajar';
+                }
+            }
         }
         unset($row);
 
         return $results;
+    }
+
+    /**
+     * Otomatis Sinkronkan Kehadiran Guru ke Monitoring KBM:
+     * Jika guru sudah melakukan absensi (Mapel, PPP, atau Jurnal PPP) pada tanggal tertentu,
+     * maka otomatis guru tercatat HADIR (status = 'masuk') di kelas tanpa harus menunggu input dari siswa.
+     */
+    public function sync_absensi_guru_ke_monitoring($tanggal = null)
+    {
+        if (empty($tanggal)) {
+            $tanggal = date('Y-m-d');
+        }
+        $hari = $this->get_nama_hari($tanggal);
+
+        // 1. Sinkronisasi dari tbl_absensi_mapel
+        $sql_mapel = "
+            SELECT j.id as jadwal_id, j.rombel_id, j.guru_id, j.mapel_id, g.guru_nip, am.total_absen
+            FROM tbl_jadwal j
+            INNER JOIN (
+                SELECT mapel_id, rombel_id, COUNT(*) as total_absen
+                FROM tbl_absensi_mapel
+                WHERE tanggal = '{$tanggal}'
+                GROUP BY mapel_id, rombel_id
+            ) am ON am.mapel_id = j.mapel_id AND am.rombel_id = j.rombel_id
+            LEFT JOIN tbl_guru g ON j.guru_id = g.guru_id
+            WHERE (j.hari = '{$hari}' OR j.hari_2 = '{$hari}')
+        ";
+        $mapel_records = $this->db->query($sql_mapel)->result();
+        foreach ($mapel_records as $rec) {
+            $this->_upsert_monitoring_hadir_guru(
+                $rec->jadwal_id,
+                $tanggal,
+                $rec->rombel_id,
+                $rec->guru_id,
+                $rec->mapel_id,
+                $rec->guru_nip,
+                'Hadir di kelas (' . $rec->total_absen . ' siswa diabsen guru)'
+            );
+        }
+
+        // 2. Sinkronisasi dari tbl_absensi_ppp
+        $sql_ppp = "
+            SELECT j.id as jadwal_id, j.rombel_id, j.guru_id, j.mapel_id, g.guru_nip, ap.total_absen
+            FROM tbl_jadwal j
+            INNER JOIN (
+                SELECT jadwal_id, COUNT(*) as total_absen
+                FROM tbl_absensi_ppp
+                WHERE tanggal = '{$tanggal}'
+                GROUP BY jadwal_id
+            ) ap ON ap.jadwal_id = j.id
+            LEFT JOIN tbl_guru g ON j.guru_id = g.guru_id
+            WHERE (j.hari = '{$hari}' OR j.hari_2 = '{$hari}')
+        ";
+        $ppp_records = $this->db->query($sql_ppp)->result();
+        foreach ($ppp_records as $rec) {
+            $this->_upsert_monitoring_hadir_guru(
+                $rec->jadwal_id,
+                $tanggal,
+                $rec->rombel_id,
+                $rec->guru_id,
+                $rec->mapel_id,
+                $rec->guru_nip,
+                'Hadir di kelas (' . $rec->total_absen . ' siswa diabsen PPP)'
+            );
+        }
+
+        // 3. Sinkronisasi dari tbl_jurnal_ppp
+        $sql_jppp = "
+            SELECT j.id as jadwal_id, j.rombel_id, j.guru_id, j.mapel_id, g.guru_nip
+            FROM tbl_jadwal j
+            INNER JOIN (
+                SELECT DISTINCT jadwal_id
+                FROM tbl_jurnal_ppp
+                WHERE tanggal = '{$tanggal}'
+            ) jp ON jp.jadwal_id = j.id
+            LEFT JOIN tbl_guru g ON j.guru_id = g.guru_id
+            WHERE (j.hari = '{$hari}' OR j.hari_2 = '{$hari}')
+        ";
+        $jppp_records = $this->db->query($sql_jppp)->result();
+        foreach ($jppp_records as $rec) {
+            $this->_upsert_monitoring_hadir_guru(
+                $rec->jadwal_id,
+                $tanggal,
+                $rec->rombel_id,
+                $rec->guru_id,
+                $rec->mapel_id,
+                $rec->guru_nip,
+                'Hadir di kelas (Jurnal PPP diisi guru)'
+            );
+        }
+    }
+
+    /**
+     * Sinkronkan 1 Jadwal ke tbl_monitoring_kbm secara langsung saat guru klik simpan absen
+     */
+    public function sync_single_jadwal($jadwal_id, $tanggal = null)
+    {
+        if (empty($tanggal)) $tanggal = date('Y-m-d');
+        $j = $this->db->get_where('tbl_jadwal', ['id' => $jadwal_id])->row();
+        if (!$j) return false;
+
+        $g = $this->db->get_where('tbl_guru', ['guru_id' => $j->guru_id])->row();
+        $nip = $g ? $g->guru_nip : 'GURU_ABSEN';
+
+        return $this->_upsert_monitoring_hadir_guru(
+            $jadwal_id,
+            $tanggal,
+            $j->rombel_id,
+            $j->guru_id,
+            $j->mapel_id,
+            $nip,
+            'Hadir di kelas (Terverifikasi Absensi Guru)'
+        );
+    }
+
+    private function _upsert_monitoring_hadir_guru($jadwal_id, $tanggal, $rombel_id, $guru_id, $mapel_id, $guru_nip, $keterangan)
+    {
+        $existing = $this->db->get_where('tbl_monitoring_kbm', [
+            'jadwal_id' => $jadwal_id,
+            'tanggal'   => $tanggal
+        ])->row();
+
+        $now = date('Y-m-d H:i:s');
+        if ($existing) {
+            if ($existing->status !== 'masuk') {
+                $this->db->where('id', $existing->id)->update('tbl_monitoring_kbm', [
+                    'status'      => 'masuk',
+                    'keterangan'  => $keterangan,
+                    'reported_by' => !empty($existing->reported_by) ? $existing->reported_by : ($guru_nip ?: 'GURU_ABSEN'),
+                    'updated_at'  => $now
+                ]);
+            }
+            return $existing->id;
+        } else {
+            $this->db->insert('tbl_monitoring_kbm', [
+                'jadwal_id'   => $jadwal_id,
+                'tanggal'     => $tanggal,
+                'rombel_id'   => $rombel_id,
+                'guru_id'     => $guru_id,
+                'mapel_id'    => $mapel_id,
+                'status'      => 'masuk',
+                'keterangan'  => $keterangan,
+                'reported_by' => $guru_nip ?: 'GURU_ABSEN',
+                'created_at'  => $now,
+                'updated_at'  => $now
+            ]);
+            return $this->db->insert_id();
+        }
+    }
+
+    /**
+     * Sinkronisasi seluruh tanggal dalam bulan tertentu
+     */
+    public function sync_all_month_absensi($bulan = null, $tahun = null)
+    {
+        if (empty($bulan)) $bulan = date('m');
+        if (empty($tahun)) $tahun = date('Y');
+
+        $dates_mapel = $this->db->query("SELECT DISTINCT tanggal FROM tbl_absensi_mapel WHERE MONTH(tanggal) = '{$bulan}' AND YEAR(tanggal) = '{$tahun}'")->result();
+        $dates_ppp = $this->db->query("SELECT DISTINCT tanggal FROM tbl_absensi_ppp WHERE MONTH(tanggal) = '{$bulan}' AND YEAR(tanggal) = '{$tahun}'")->result();
+        
+        $all_dates = [];
+        foreach ($dates_mapel as $d) $all_dates[$d->tanggal] = true;
+        foreach ($dates_ppp as $d) $all_dates[$d->tanggal] = true;
+
+        foreach (array_keys($all_dates) as $tgl) {
+            $this->sync_absensi_guru_ke_monitoring($tgl);
+        }
     }
 
     /**
@@ -260,6 +464,9 @@ class Kbm_model extends CI_Model
      */
     public function get_monitoring_live($tanggal, $tingkat = null)
     {
+        // Sinkronkan absensi guru hari ini ke tabel monitoring KBM
+        $this->sync_absensi_guru_ke_monitoring($tanggal);
+
         $ta = $this->get_tahun_aktif();
         $hari = $this->get_nama_hari($tanggal);
 
@@ -331,6 +538,9 @@ class Kbm_model extends CI_Model
     {
         if (empty($bulan)) $bulan = date('m');
         if (empty($tahun)) $tahun = date('Y');
+
+        // Sinkronkan absensi guru bulan bersangkutan
+        $this->sync_all_month_absensi($bulan, $tahun);
 
         $this->db->select("
             g.guru_id,

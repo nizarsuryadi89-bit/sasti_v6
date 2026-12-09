@@ -15,8 +15,15 @@
                             <th>NIS / NISN</th>
                             <th>Nama Lengkap</th>
                             <th>L/P</th>
-                            <th>Sem Ganjil</th>
-                            <th>Sem Genap</th>
+                            <th class="text-center">S1</th>
+                            <th class="text-center">S2</th>
+                            <th class="text-center">S3</th>
+                            <th class="text-center">S4</th>
+                            <th class="text-center">S5</th>
+                            <th class="text-center">S6</th>
+                            <th class="text-center">Rata2</th>
+                            <th class="text-center">Rank Kelas</th>
+                            <th class="text-center">Rank Paralel</th>
                             <th>Analisis</th>
                             <th>Aksi</th>
                         </tr>
@@ -57,39 +64,60 @@
                                     </div>
                                 </td>
                                 <td><?= strtoupper($s->jenis_kelamin) ?></td>
-                                <td><span
-                                        class="badge bg-<?= $s->rata_ganjil > 0 ? 'success' : 'secondary' ?>"><?= $s->rata_ganjil > 0 ? $s->rata_ganjil : '-' ?></span>
+                                <?php for ($si = 1; $si <= 6; $si++):
+                                    $v_sem = $s->rata_sem[$si] ?? 0;
+                                    $b_cls = $v_sem >= 90 ? 'success' : ($v_sem >= 75 ? 'primary' : ($v_sem > 0 ? 'warning text-dark' : 'light text-muted border'));
+                                ?>
+                                    <td class="text-center">
+                                        <span class="badge bg-<?= $b_cls ?>"><?= $v_sem > 0 ? $v_sem : '-' ?></span>
+                                    </td>
+                                <?php endfor; ?>
+                                <td class="text-center">
+                                    <span class="badge bg-<?= ($s->rata_kumulatif ?? 0) > 0 ? 'dark' : 'secondary' ?>"><?= ($s->rata_kumulatif ?? 0) > 0 ? $s->rata_kumulatif : '-' ?></span>
                                 </td>
-                                <td><span
-                                        class="badge bg-<?= $s->rata_genap > 0 ? 'success' : 'secondary' ?>"><?= $s->rata_genap > 0 ? $s->rata_genap : '-' ?></span>
+                                <td class="text-center text-nowrap">
+                                    <?php if (!empty($s->rank_kelas)): ?>
+                                        <span class="badge <?= $s->rank_kelas <= 3 ? 'bg-warning text-dark' : 'bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25' ?> rounded-pill px-2">
+                                            #<?= (int) $s->rank_kelas ?> <span class="fw-normal opacity-75">/ <?= (int) $s->total_kelas_ranked ?></span>
+                                        </span>
+                                    <?php else: ?>
+                                        <span class="text-muted small">-</span>
+                                    <?php endif; ?>
                                 </td>
-                                <td>
-                                    <?php if ($s->rata_ganjil > 0 && $s->rata_genap > 0): ?>
-                                        <?php if ($s->rata_genap > $s->rata_ganjil): ?>
-                                            <span class="text-success"><i class="bi bi-arrow-up-circle-fill me-1"></i>Naik
-                                                (+<?= round($s->rata_genap - $s->rata_ganjil, 2) ?>)</span>
-                                        <?php elseif ($s->rata_genap < $s->rata_ganjil): ?>
-                                            <span class="text-danger"><i class="bi bi-arrow-down-circle-fill me-1"></i>Turun
-                                                (<?= round($s->rata_genap - $s->rata_ganjil, 2) ?>)</span>
+                                <td class="text-center text-nowrap">
+                                    <?php if (!empty($s->rank_paralel)): ?>
+                                        <span class="badge <?= $s->rank_paralel <= 10 ? 'bg-success bg-opacity-10 text-success border border-success border-opacity-25' : 'bg-light text-dark border' ?> rounded-pill px-2">
+                                            #<?= (int) $s->rank_paralel ?> <span class="fw-normal text-muted">/ <?= (int) $s->total_paralel_ranked ?></span>
+                                        </span>
+                                    <?php else: ?>
+                                        <span class="text-muted small">-</span>
+                                    <?php endif; ?>
+                                </td>
+                                <td class="text-nowrap">
+                                    <?php if (isset($s->trend_delta) && $s->trend_delta !== null): ?>
+                                        <?php if ($s->trend_delta > 0): ?>
+                                            <span class="text-success small fw-semibold"><i class="bi bi-arrow-up-circle-fill me-1"></i>Naik (+<?= $s->trend_delta ?>)</span>
+                                        <?php elseif ($s->trend_delta < 0): ?>
+                                            <span class="text-danger small fw-semibold"><i class="bi bi-arrow-down-circle-fill me-1"></i>Turun (<?= $s->trend_delta ?>)</span>
                                         <?php else: ?>
-                                            <span class="text-warning"><i class="bi bi-dash-circle-fill me-1"></i>Tetap</span>
+                                            <span class="text-warning small fw-semibold"><i class="bi bi-dash-circle-fill me-1"></i>Tetap</span>
                                         <?php endif; ?>
                                     <?php else: ?>
                                         <span class="text-muted small">-</span>
                                     <?php endif; ?>
                                 </td>
-                                <td>
-                                    <div class="d-flex flex-wrap gap-1" style="min-width: 250px;">
-                                        <a href="<?= base_url('profile/nilai_siswa/' . $s->nim) ?>" class="btn btn-sm btn-outline-primary rounded-pill px-2 btn-iframe-modal" title="Cek Nilai">
+                                <td class="text-nowrap">
+                                    <div class="d-flex flex-nowrap align-items-center gap-1">
+                                        <a href="<?= base_url('profile/nilai_siswa/' . $s->nim) ?>" class="btn btn-sm btn-outline-primary rounded-pill px-2 py-1 text-nowrap btn-iframe-modal" title="Cek Nilai">
                                             <i class="bi bi-bar-chart-line"></i> Nilai
                                         </a>
-                                        <a href="<?= base_url('siswa/detail/' . $s->nim) ?>" class="btn btn-sm btn-outline-success rounded-pill px-2 btn-iframe-modal" title="Cetak Raport">
-                                            <i class="bi bi-printer"></i> Raport
+                                        <a href="<?= base_url('walikelas/cetak_transkrip/' . $s->nim) ?>" class="btn btn-sm btn-outline-success rounded-pill px-2 py-1 text-nowrap btn-iframe-modal" title="Cetak Transkrip Nilai Semester 1 - 6">
+                                            <i class="bi bi-printer"></i> Transkrip
                                         </a>
-                                        <a href="<?= base_url('profile/detail_absen/' . $s->nim) ?>" class="btn btn-sm btn-outline-info rounded-pill px-2 btn-iframe-modal" title="Cek Kehadiran">
+                                        <a href="<?= base_url('profile/detail_absen/' . $s->nim) ?>" class="btn btn-sm btn-outline-info rounded-pill px-2 py-1 text-nowrap btn-iframe-modal" title="Cek Kehadiran">
                                             <i class="bi bi-calendar2-check"></i> Kehadiran
                                         </a>
-                                        <a href="<?= base_url('siswa/detail/' . $s->nim) ?>" class="btn btn-sm btn-outline-secondary rounded-pill px-2 btn-iframe-modal" title="Buka Portofolio">
+                                        <a href="<?= base_url('walikelas/portofolio_siswa/' . $s->nim) ?>" class="btn btn-sm btn-outline-secondary rounded-pill px-2 py-1 text-nowrap btn-iframe-modal" title="Portofolio & Potensi Siswa">
                                             <i class="bi bi-folder2-open"></i> Portofolio
                                         </a>
                                     </div>

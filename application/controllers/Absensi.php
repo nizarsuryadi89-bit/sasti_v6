@@ -406,25 +406,18 @@ class Absensi extends CI_Controller
             // Cek apakah sudah absen hari ini
             $cekabsen = $this->Absensi_model->cek_absen($nim, $tanggal);
 
-            $foto_siswa = (!empty($siswa['foto']) && file_exists(FCPATH . 'assets/foto_siswa/' . $siswa['foto']))
-                ? base_url('assets/foto_siswa/' . $siswa['foto'])
-                : base_url('assets/foto_siswa/default.png');
-
             if ($cekabsen) {
                 echo json_encode(array(
                     'success' => false,
-                    'is_already' => true,
-                    'message' => 'Siswa sudah absen hari ini pukul ' . date('H:i', strtotime($cekabsen['jam'])),
+                    'message' => 'Siswa sudah absen hari ini',
                     'siswa' => array(
                         'nama' => isset($siswa['nama']) ? $siswa['nama'] : '-',
                         'nim' => $nim,
-                        'kelas' => isset($siswa['rombel_nama']) ? $siswa['rombel_nama'] : '-',
-                        'foto' => $foto_siswa
+                        'kelas' => isset($siswa['rombel_nama']) ? $siswa['rombel_nama'] : '-'
                     ),
                     'absen_sebelumnya' => array(
                         'tanggal' => $cekabsen['tanggal'],
-                        'jam' => $cekabsen['jam'],
-                        'status' => isset($cekabsen['keterangan']) ? $cekabsen['keterangan'] : 'hadir'
+                        'jam' => $cekabsen['jam']
                     )
                 ));
                 return;
@@ -478,12 +471,11 @@ class Absensi extends CI_Controller
 
                 echo json_encode(array(
                     'success' => true,
-                    'message' => ($status == 'kesiangan') ? 'Absen Masuk Tercatat (Kesiangan)' : 'Absensi Berhasil (Tepat Waktu)',
+                    'message' => 'Absensi berhasil dicatat',
                     'siswa' => array(
                         'nama' => isset($siswa['nama']) ? $siswa['nama'] : '-',
                         'nim' => $nim,
-                        'kelas' => isset($siswa['rombel_nama']) ? $siswa['rombel_nama'] : '-',
-                        'foto' => $foto_siswa
+                        'kelas' => isset($siswa['rombel_nama']) ? $siswa['rombel_nama'] : '-'
                     ),
                     'absen' => array(
                         'tanggal' => $tanggal,
@@ -626,62 +618,5 @@ class Absensi extends CI_Controller
             'notifikasi' => $notifikasi,
             'count' => count($notifikasi)
         ));
-    }
-
-    /**
-     * API untuk pencarian siswa (Fallback Kiosk Gerbang jika kartu tertinggal)
-     */
-    public function api_search_siswa()
-    {
-        header('Content-Type: application/json');
-        $keyword = trim($this->input->get('keyword'));
-        if (empty($keyword) || strlen($keyword) < 2) {
-            echo json_encode([]);
-            return;
-        }
-
-        $this->db->select('s.nim, s.nama, s.foto, r.rombel_nama as kelas');
-        $this->db->from('tbl_siswa s');
-        $this->db->join('tbl_rombel r', 'r.rombel_id = s.rombel_id', 'left');
-        $this->db->group_start();
-        $this->db->like('s.nama', $keyword);
-        $this->db->or_like('s.nim', $keyword);
-        $this->db->group_end();
-        $this->db->where('s.status', '1');
-        $this->db->limit(10);
-        $results = $this->db->get()->result();
-
-        $data = [];
-        foreach ($results as $row) {
-            $foto_url = (!empty($row->foto) && file_exists(FCPATH . 'assets/foto_siswa/' . $row->foto))
-                ? base_url('assets/foto_siswa/' . $row->foto)
-                : base_url('assets/foto_siswa/default.png');
-            $data[] = [
-                'nim' => $row->nim,
-                'nama' => $row->nama,
-                'kelas' => $row->kelas ?: '-',
-                'foto' => $foto_url
-            ];
-        }
-
-        echo json_encode($data);
-    }
-
-    /**
-     * API untuk polling statistik & riwayat terbaru absensi hari ini
-     */
-    public function api_get_stats()
-    {
-        header('Content-Type: application/json');
-        $tanggal = date('Y-m-d');
-        $statistik = $this->Absensi_model->get_statistik_absen_hari_ini($tanggal);
-        $absen_terbaru = $this->Absensi_model->get_absen_terbaru(10);
-
-        echo json_encode([
-            'success' => true,
-            'tanggal' => $tanggal,
-            'statistik' => $statistik,
-            'recent' => $absen_terbaru
-        ]);
     }
 }

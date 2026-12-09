@@ -328,16 +328,509 @@ class Walikelas extends CI_Controller
 
             $s->rata_ganjil = $count_ganjil > 0 ? round($total_ganjil / $count_ganjil, 2) : 0;
             $s->rata_genap = $count_genap > 0 ? round($total_genap / $count_genap, 2) : 0;
+
+            $s->rata_sem = [];
+            $filled_vals = [];
+            for ($sem_i = 1; $sem_i <= 6; $sem_i++) {
+                $sum_i = 0;
+                $cnt_i = 0;
+                if ($n) {
+                    foreach ($subjects as $sub) {
+                        $v_i = isset($n[$sub . '_' . $sem_i]) ? (float) $n[$sub . '_' . $sem_i] : 0;
+                        if ($v_i > 0) {
+                            $sum_i += $v_i;
+                            $cnt_i++;
+                        }
+                    }
+                }
+                $avg_i = $cnt_i > 0 ? round($sum_i / $cnt_i, 1) : 0;
+                $s->rata_sem[$sem_i] = $avg_i;
+                if ($avg_i > 0) {
+                    $filled_vals[] = $avg_i;
+                }
+            }
+            $s->rata_kumulatif = !empty($filled_vals) ? round(array_sum($filled_vals) / count($filled_vals), 1) : 0;
+            $s->trend_delta = count($filled_vals) >= 2 ? round(end($filled_vals) - reset($filled_vals), 1) : null;
+            $s->rank_kelas = null;
+            $s->rank_paralel = null;
+        }
+        unset($s);
+
+        // Hitung Rangking Kelas (berdasarkan rata_kumulatif > 0)
+        $kelas_scores = [];
+        foreach ($siswa as $s_item) {
+            if ($s_item->rata_kumulatif > 0) {
+                $kelas_scores[$s_item->nim] = $s_item->rata_kumulatif;
+            }
+        }
+        arsort($kelas_scores);
+        $total_kelas_ranked = count($kelas_scores);
+        $pos = 0;
+        $prev_val = null;
+        $cur_rank = 0;
+        $kelas_rank_map = [];
+        foreach ($kelas_scores as $k_nim => $k_val) {
+            $pos++;
+            if ($prev_val === null || $k_val < $prev_val) {
+                $cur_rank = $pos;
+                $prev_val = $k_val;
+            }
+            $kelas_rank_map[$k_nim] = $cur_rank;
+        }
+
+        // Hitung Rangking Paralel (1 tingkat: X, XI, atau XII)
+        $tingkat_prefix = 'X';
+        if (strpos($rombel_nama, 'XII') === 0) {
+            $tingkat_prefix = 'XII';
+        } elseif (strpos($rombel_nama, 'XI') === 0) {
+            $tingkat_prefix = 'XI';
+        }
+
+        $paralel_rows = $this->db->select('s.nim, n.*')
+            ->from('tbl_siswa s')
+            ->join('tbl_rombel r', 'r.rombel_id = s.rombel_id', 'inner')
+            ->join('tbl_nilai n', 'n.nim = s.nim', 'left')
+            ->where('s.status', '1')
+            ->group_start()
+                ->like('r.rombel_nama', $tingkat_prefix . ' ', 'after')
+                ->or_like('r.rombel_nama', $tingkat_prefix . '-', 'after')
+                ->or_where('r.rombel_nama', $tingkat_prefix)
+            ->group_end()
+            ->get()->result_array();
+
+        $paralel_scores = [];
+        foreach ($paralel_rows as $pr) {
+            $p_filled = [];
+            for ($sem_i = 1; $sem_i <= 6; $sem_i++) {
+                $p_sum = 0;
+                $p_cnt = 0;
+                foreach ($subjects as $sub) {
+                    $pv = isset($pr[$sub . '_' . $sem_i]) ? (float) $pr[$sub . '_' . $sem_i] : 0;
+                    if ($pv > 0) {
+                        $p_sum += $pv;
+                        $p_cnt++;
+                    }
+                }
+                if ($p_cnt > 0) {
+                    $p_filled[] = round($p_sum / $p_cnt, 1);
+                }
+            }
+            if (!empty($p_filled)) {
+                $paralel_scores[$pr['nim']] = round(array_sum($p_filled) / count($p_filled), 1);
+            }
+        }
+        arsort($paralel_scores);
+        $total_paralel_ranked = count($paralel_scores);
+        $p_pos = 0;
+        $p_prev = null;
+        $p_rank = 0;
+        $paralel_rank_map = [];
+        foreach ($paralel_scores as $p_nim => $p_val) {
+            $p_pos++;
+            if ($p_prev === null || $p_val < $p_prev) {
+                $p_rank = $p_pos;
+                $p_prev = $p_val;
+            }
+            $paralel_rank_map[$p_nim] = $p_rank;
+        }
+
+        foreach ($siswa as $s_item) {
+            $s_item->rank_kelas = $kelas_rank_map[$s_item->nim] ?? null;
+            $s_item->total_kelas_ranked = $total_kelas_ranked;
+            $s_item->rank_paralel = $paralel_rank_map[$s_item->nim] ?? null;
+            $s_item->total_paralel_ranked = $total_paralel_ranked;
         }
 
         $data = [
             'title' => 'Progress Nilai Siswa',
             'rombel' => $rombel,
-            'siswa' => $siswa
+            'siswa' => $siswa,
+            'tingkat_prefix' => $tingkat_prefix,
         ];
 
         $this->load->view('head', $data);
         $this->load->view('walikelas/progress_nilai', $data);
+        $this->load->view('footer');
+    }
+
+    public function portofolio_siswa($nim)
+    {
+        $this->load->model('Nilai_model');
+        $this->load->model('Pelanggaran_model');
+
+        $siswa = $this->Pelanggaran_model->get_siswa($nim)->row_array();
+        if (!$siswa) {
+            show_error('Data siswa tidak ditemukan.');
+            return;
+        }
+
+        $nilai_row = $this->Nilai_model->get_nilai_by_user($nim)->row_array();
+        $nilai_arr = is_array($nilai_row) ? $nilai_row : [];
+
+        // Semua reward / prestasi selama di SMAN 4 (tanpa batas 1 tahun)
+        $reward_all = $this->Pelanggaran_model->get_reward_siswa($nim)->result();
+        $pelanggaran_all = $this->Pelanggaran_model->get_pelanggaran_siswa($nim)->result();
+
+        // Ekstrakurikuler siswa (jika tabel tersedia)
+        $ekskul_list = [];
+        if ($this->db->table_exists('tbl_ekskul_anggota') && $this->db->table_exists('tbl_ekskul')) {
+            $ekskul_list = $this->db->select('e.nama_ekskul, ea.jabatan, ea.nilai_huruf')
+                ->from('tbl_ekskul_anggota ea')
+                ->join('tbl_ekskul e', 'e.id = ea.ekskul_id', 'left')
+                ->where('ea.nim', $nim)
+                ->get()->result();
+        }
+
+        // Catatan bimbingan wali kelas
+        $jurnal_walikelas = [];
+        if ($this->db->table_exists('tbl_jurnal_walikelas')) {
+            $jurnal_walikelas = $this->db->select('j.*, g.guru_namalengkap as penulis')
+                ->from('tbl_jurnal_walikelas j')
+                ->join('tbl_guru g', 'j.guru_id = g.guru_id', 'left')
+                ->where('j.nim', $nim)
+                ->order_by('j.tanggal', 'DESC')
+                ->limit(10)
+                ->get()->result();
+        }
+
+        $mapel_list = [
+            'pai'   => 'Pendidikan Agama Islam',
+            'ppkn'  => 'Pendidikan Pancasila / PPKn',
+            'indo'  => 'Bahasa Indonesia',
+            'mat'   => 'Matematika (Umum)',
+            'ing'   => 'Bahasa Inggris',
+            'sji'   => 'Sejarah Indonesia',
+            'pkwu'  => 'Prakarya & Kewirausahaan',
+            'pjok'  => 'PJOK',
+            'inf'   => 'Informatika',
+            'seni'  => 'Seni Budaya',
+            'sun'   => 'Bahasa Sunda',
+            'mam'   => 'Matematika Tingkat Lanjut',
+            'bio'   => 'Biologi',
+            'sos'   => 'Sosiologi',
+            'kim'   => 'Kimia',
+            'inglm' => 'Bahasa Inggris Lanjut',
+            'indl'  => 'Bahasa Indonesia Lanjut',
+            'jer'   => 'Bahasa Jerman',
+            'sejm'  => 'Sejarah Tingkat Lanjut',
+            'fis'   => 'Fisika',
+            'eko'   => 'Ekonomi',
+            'geo'   => 'Geografi',
+        ];
+
+        $sem_avg = [];
+        $sem_cnt = [];
+        for ($s = 1; $s <= 6; $s++) {
+            $sum = 0;
+            $cnt = 0;
+            foreach ($mapel_list as $mk => $ml) {
+                $v = isset($nilai_arr[$mk . '_' . $s]) ? (float) $nilai_arr[$mk . '_' . $s] : 0;
+                if ($v > 0) {
+                    $sum += $v;
+                    $cnt++;
+                }
+            }
+            $sem_avg[$s] = $cnt > 0 ? round($sum / $cnt, 2) : 0;
+            $sem_cnt[$s] = $cnt;
+        }
+
+        // Hitung rata-rata per mapel & mapel unggulan
+        $mapel_stats = [];
+        foreach ($mapel_list as $mk => $ml) {
+            $vals = [];
+            for ($s = 1; $s <= 6; $s++) {
+                $v = isset($nilai_arr[$mk . '_' . $s]) ? (float) $nilai_arr[$mk . '_' . $s] : 0;
+                if ($v > 0) {
+                    $vals[$s] = $v;
+                }
+            }
+            if (!empty($vals)) {
+                $mapel_stats[$mk] = [
+                    'key'   => $mk,
+                    'label' => $ml,
+                    'avg'   => round(array_sum($vals) / count($vals), 2),
+                    'count' => count($vals),
+                    'vals'  => $vals,
+                ];
+            }
+        }
+
+        $top_mapels = $mapel_stats;
+        uasort($top_mapels, function ($a, $b) {
+            return $b['avg'] <=> $a['avg'];
+        });
+        $top_mapels = array_slice($top_mapels, 0, 5, true);
+
+        // Pemetaan klaster potensi akademik untuk rekomendasi Kuliah / Karir
+        $clusters = [
+            'sains' => [
+                'nama'   => 'Sains, Matematika & Kesehatan (STEM)',
+                'keys'   => ['mat', 'mam', 'fis', 'kim', 'bio'],
+                'kuliah' => 'Teknik, Kedokteran, Farmasi, Sains Data, Matematika/Statistika, Bioteknologi',
+                'karir'  => 'Engineer, Tenaga Medis/Kesehatan, Analis Data, Peneliti Sains',
+                'color'  => '#2563eb',
+            ],
+            'teknologi' => [
+                'nama'   => 'Teknologi Digital & Kewirausahaan',
+                'keys'   => ['inf', 'pkwu', 'mat'],
+                'kuliah' => 'Teknik Informatika, Sistem Informasi, Ilmu Komputer, Bisnis Digital',
+                'karir'  => 'Software Developer, IT Specialist, Product Designer, Technopreneur',
+                'color'  => '#0ea5e9',
+            ],
+            'soshum' => [
+                'nama'   => 'Sosial, Ekonomi, Hukum & Humaniora',
+                'keys'   => ['eko', 'sos', 'geo', 'sji', 'sejm', 'ppkn'],
+                'kuliah' => 'Manajemen, Akuntansi, Ekonomi, Ilmu Hukum, Psikologi, Hubungan Internasional',
+                'karir'  => 'Analis Bisnis, Akuntan, Praktisi Hukum, HRD, Kebijakan Publik',
+                'color'  => '#8b5cf6',
+            ],
+            'bahasa_seni' => [
+                'nama'   => 'Bahasa, Komunikasi & Industri Kreatif',
+                'keys'   => ['indo', 'indl', 'ing', 'inglm', 'jer', 'sun', 'seni'],
+                'kuliah' => 'Ilmu Komunikasi, Sastra & Bahasa Asing, Jurnalistik, DKV / Seni Rupa',
+                'karir'  => 'Komunikator Publik, Jurnalis, Penerjemah, Content Creator, Desainer',
+                'color'  => '#f59e0b',
+            ],
+            'karakter' => [
+                'nama'   => 'Karakter, Kedinasan & Kepemimpinan',
+                'keys'   => ['pai', 'pjok', 'ppkn'],
+                'kuliah' => 'Sekolah Kedinasan, Pendidikan Kepelatihan/Olahraga, Ilmu Pemerintahan',
+                'karir'  => 'Aparatur Kedinasan, Pendidik, Pelatih Olahraga, Pemimpin Organisasi',
+                'color'  => '#10b981',
+            ],
+        ];
+
+        $cluster_scores = [];
+        foreach ($clusters as $ck => $cinfo) {
+            $c_sum = 0;
+            $c_cnt = 0;
+            foreach ($cinfo['keys'] as $mk) {
+                if (isset($mapel_stats[$mk])) {
+                    $c_sum += $mapel_stats[$mk]['avg'];
+                    $c_cnt++;
+                }
+            }
+            $cluster_scores[$ck] = [
+                'key'    => $ck,
+                'nama'   => $cinfo['nama'],
+                'avg'    => $c_cnt > 0 ? round($c_sum / $c_cnt, 1) : 0,
+                'kuliah' => $cinfo['kuliah'],
+                'karir'  => $cinfo['karir'],
+                'color'  => $cinfo['color'],
+            ];
+        }
+
+        $ranked_clusters = $cluster_scores;
+        uasort($ranked_clusters, function ($a, $b) {
+            return $b['avg'] <=> $a['avg'];
+        });
+
+        // Tren semester pertama yang terisi vs semester terakhir yang terisi
+        $filled_sems = array_filter($sem_avg, function ($v) {
+            return $v > 0;
+        });
+        $first_sem_val = !empty($filled_sems) ? reset($filled_sems) : 0;
+        $last_sem_val = !empty($filled_sems) ? end($filled_sems) : 0;
+        $trend_delta = (count($filled_sems) >= 2) ? round($last_sem_val - $first_sem_val, 2) : 0;
+        $overall_avg = !empty($filled_sems) ? round(array_sum($filled_sems) / count($filled_sems), 2) : 0;
+
+        $data = [
+            'siswa'            => $siswa,
+            'mapel_list'       => $mapel_list,
+            'nilai_arr'        => $nilai_arr,
+            'sem_avg'          => $sem_avg,
+            'sem_cnt'          => $sem_cnt,
+            'overall_avg'      => $overall_avg,
+            'trend_delta'      => $trend_delta,
+            'top_mapels'       => $top_mapels,
+            'cluster_scores'   => $cluster_scores,
+            'ranked_clusters'  => $ranked_clusters,
+            'reward_all'       => $reward_all,
+            'pelanggaran_all'  => $pelanggaran_all,
+            'ekskul_list'      => $ekskul_list,
+            'jurnal_walikelas' => $jurnal_walikelas,
+        ];
+
+        $this->load->view('walikelas/portofolio_siswa', $data);
+    }
+
+    public function cetak_transkrip($nim)
+    {
+        $this->load->model('Nilai_model');
+        $this->load->model('Pelanggaran_model');
+        $this->load->model('Sekolah_model');
+
+        $siswa = $this->Pelanggaran_model->get_siswa($nim)->row_array();
+        if (!$siswa) {
+            show_error('Data siswa tidak ditemukan.');
+            return;
+        }
+
+        $q_sek = $this->Sekolah_model->get_sekolah_data();
+        $sekolah = ($q_sek && $q_sek->num_rows() > 0) ? $q_sek->row() : (object) $this->Sekolah_model->get_sekolah_data_default();
+
+        $walikelas = !empty($siswa['walikelas_id'])
+            ? $this->Pelanggaran_model->get_guru($siswa['walikelas_id'])->row_array()
+            : null;
+
+        $nilai_row = $this->Nilai_model->get_nilai_by_user($nim)->row_array();
+        $nilai_arr = is_array($nilai_row) ? $nilai_row : [];
+
+        $mapel_list = [
+            'pai'   => 'Pendidikan Agama dan Budi Pekerti',
+            'ppkn'  => 'Pendidikan Pancasila / PPKn',
+            'indo'  => 'Bahasa Indonesia',
+            'mat'   => 'Matematika (Umum)',
+            'ing'   => 'Bahasa Inggris',
+            'sji'   => 'Sejarah Indonesia',
+            'pkwu'  => 'Prakarya dan Kewirausahaan',
+            'pjok'  => 'Pendidikan Jasmani, Olahraga & Kesehatan',
+            'inf'   => 'Informatika',
+            'seni'  => 'Seni Budaya',
+            'sun'   => 'Bahasa Sunda (Muatan Lokal)',
+            'mam'   => 'Matematika Tingkat Lanjut',
+            'bio'   => 'Biologi',
+            'sos'   => 'Sosiologi',
+            'kim'   => 'Kimia',
+            'inglm' => 'Bahasa Inggris Tingkat Lanjut',
+            'indl'  => 'Bahasa Indonesia Tingkat Lanjut',
+            'jer'   => 'Bahasa Jerman',
+            'sejm'  => 'Sejarah Tingkat Lanjut',
+            'fis'   => 'Fisika',
+            'eko'   => 'Ekonomi',
+            'geo'   => 'Geografi',
+        ];
+
+        $data = [
+            'sekolah'    => $sekolah,
+            'siswa'      => $siswa,
+            'walikelas'  => $walikelas,
+            'mapel_list' => $mapel_list,
+            'nilai_arr'  => $nilai_arr,
+        ];
+
+        $this->load->view('walikelas/cetak_transkrip', $data);
+    }
+
+    public function leger($semester = null)
+    {
+        $rombel = $this->_get_my_rombel();
+        if (!$rombel) {
+            $this->session->set_flashdata('error', 'Anda belum diset sebagai wali kelas pada tahun ajaran aktif.');
+            redirect('home');
+            return;
+        }
+
+        $sem = (int) ($semester ?: ($this->input->get('semester') ?: 0));
+        if ($sem < 1 || $sem > 6) {
+            $rombel_nama = $rombel->rombel_nama ?? '';
+            if (strpos($rombel_nama, 'XII') === 0) {
+                $sem = 5;
+            } elseif (strpos($rombel_nama, 'XI') === 0) {
+                $sem = 3;
+            } else {
+                $sem = 1;
+            }
+        }
+
+        $this->load->model('Nilai_model');
+        $siswa = $this->Siswa_model->get_siswa_by_kelas_with_history($rombel->rombel_id);
+
+        $mapel_list = [
+            'pai'   => 'PAI',
+            'ppkn'  => 'PPKn',
+            'indo'  => 'B.Indo',
+            'mat'   => 'Mat',
+            'ing'   => 'B.Ing',
+            'sji'   => 'Sej.Ind',
+            'pkwu'  => 'PKWU',
+            'pjok'  => 'PJOK',
+            'inf'   => 'Inf',
+            'seni'  => 'Seni',
+            'sun'   => 'B.Sun',
+            'mam'   => 'Mat.L',
+            'bio'   => 'Bio',
+            'sos'   => 'Sos',
+            'kim'   => 'Kim',
+            'inglm' => 'Ing.L',
+            'indl'  => 'Ind.L',
+            'jer'   => 'Jerm',
+            'sejm'  => 'Sej.L',
+            'fis'   => 'Fis',
+            'eko'   => 'Eko',
+            'geo'   => 'Geo',
+        ];
+
+        $mapel_totals = array_fill_keys(array_keys($mapel_list), 0);
+        $mapel_counts = array_fill_keys(array_keys($mapel_list), 0);
+
+        $scores_for_rank = [];
+        foreach ($siswa as $s) {
+            $nilai_rows = $this->Nilai_model->get_nilai_siswa_all_mapel($s->nim);
+            $n = !empty($nilai_rows) ? $nilai_rows[0] : [];
+
+            $s->nilai_mapel = [];
+            $sum = 0;
+            $cnt = 0;
+            foreach ($mapel_list as $mk => $ml) {
+                $val = isset($n[$mk . '_' . $sem]) ? (float) $n[$mk . '_' . $sem] : 0;
+                $s->nilai_mapel[$mk] = $val;
+                if ($val > 0) {
+                    $sum += $val;
+                    $cnt++;
+                    $mapel_totals[$mk] += $val;
+                    $mapel_counts[$mk]++;
+                }
+            }
+            $s->jumlah_nilai = $sum;
+            $s->rata_nilai = $cnt > 0 ? round($sum / $cnt, 2) : 0;
+            $s->jumlah_mapel_terisi = $cnt;
+            if ($s->rata_nilai > 0) {
+                $scores_for_rank[$s->nim] = $s->rata_nilai;
+            }
+        }
+
+        arsort($scores_for_rank);
+        $pos = 0;
+        $prev = null;
+        $cur_rank = 0;
+        $rank_map = [];
+        foreach ($scores_for_rank as $r_nim => $r_val) {
+            $pos++;
+            if ($prev === null || $r_val < $prev) {
+                $cur_rank = $pos;
+                $prev = $r_val;
+            }
+            $rank_map[$r_nim] = $cur_rank;
+        }
+        foreach ($siswa as $s) {
+            $s->peringkat = $rank_map[$s->nim] ?? null;
+        }
+
+        // Hanya tampilkan kolom mapel yang minimal ada 1 nilai di kelas ini (agar tabel ringkas & mudah dibaca)
+        $active_mapels = [];
+        foreach ($mapel_list as $mk => $ml) {
+            if ($mapel_counts[$mk] > 0) {
+                $active_mapels[$mk] = $ml;
+            }
+        }
+        if (empty($active_mapels)) {
+            $active_mapels = array_slice($mapel_list, 0, 11, true);
+        }
+
+        $data = [
+            'title'         => 'Leger Nilai Semester ' . $sem,
+            'rombel'        => $rombel,
+            'semester'      => $sem,
+            'siswa'         => $siswa,
+            'active_mapels' => $active_mapels,
+            'mapel_totals'  => $mapel_totals,
+            'mapel_counts'  => $mapel_counts,
+            'total_ranked'  => count($scores_for_rank),
+        ];
+
+        $this->load->view('head', $data);
+        $this->load->view('walikelas/leger', $data);
         $this->load->view('footer');
     }
 

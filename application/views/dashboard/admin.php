@@ -369,6 +369,20 @@ if (!empty($demografi_siswa)) {
     $ada_guru_ultah  = !empty($guru_ultah_hari_ini);
     $ada_siswa_ultah = !empty($siswa_ultah_hari_ini);
     if ($ada_guru_ultah || $ada_siswa_ultah): 
+        $ultah_names_list_adm = [];
+        if (!empty($guru_ultah_hari_ini)) {
+            foreach ($guru_ultah_hari_ini as $gu) {
+                $ultah_names_list_adm[] = trim($gu->guru_namalengkap) . ' (Guru)';
+            }
+        }
+        if (!empty($siswa_ultah_hari_ini)) {
+            foreach ($siswa_ultah_hari_ini as $su) {
+                $r_nama = trim($su->rombel_nama ?? 'Siswa');
+                $ultah_names_list_adm[] = trim($su->nama) . (!empty($r_nama) ? ' (' . $r_nama . ')' : '');
+            }
+        }
+        $nama_akun_ttd_adm = $this->session->userdata('nama') ?? $this->session->userdata('username') ?? 'Administrator';
+        $default_teks_ucapan_adm = "Assalamualaikum\nSeluruh warga PATAS mengucapkan\nSelamat Ulang Tahun \n" . implode("\n", $ultah_names_list_adm) . "\nSemoga di usia yg baru ini, semakin semangat belajar, dimudahkan dalam  menggapai cita2 dan terus menjadi pribadi yg membanggakan. Aamiin...";
     ?>
     <div class="adm-card border-0 mb-4 p-3 fade-in-up" 
         style="background: linear-gradient(135deg, rgba(245, 158, 11, 0.08) 0%, rgba(99, 102, 241, 0.08) 100%); border-left: 5px solid #f59e0b !important;">
@@ -378,9 +392,21 @@ if (!empty($demografi_siswa)) {
                 🎂
             </div>
             <div class="flex-grow-1 overflow-hidden">
-                <div class="d-flex align-items-center gap-2 mb-1">
-                    <h6 class="fw-bold outfit text-dark mb-0">Ulang Tahun Hari Ini! 🎉</h6>
-                    <span class="badge bg-warning text-dark rounded-pill extra-small">Keluarga SMAN 4</span>
+                <div class="d-flex align-items-center justify-content-between gap-2 mb-2 flex-wrap">
+                    <div class="d-flex align-items-center gap-2">
+                        <h6 class="fw-bold outfit text-dark mb-0">Ulang Tahun Hari Ini! 🎉</h6>
+                        <span class="badge bg-warning text-dark rounded-pill extra-small">Keluarga SMAN 4</span>
+                    </div>
+                    <div class="d-flex align-items-center gap-2">
+                        <button type="button" class="btn btn-sm btn-light border shadow-sm fw-bold rounded-pill px-3 py-1 d-inline-flex align-items-center gap-1.5 btn-copy-ultah-action" onclick="copyUcapanUltahAdmin()" title="Salin teks ucapan ke clipboard" style="color: #be185d; border-color: #fbcfe8; background: #fff; font-size: 0.8rem;">
+                            <i class="bi bi-clipboard-check-fill" style="color: #be185d;"></i>
+                            <span>Salin Ucapan</span>
+                        </button>
+                        <button type="button" class="btn btn-sm text-white fw-bold rounded-pill px-3 py-1 shadow-sm d-inline-flex align-items-center gap-1.5" onclick="openModalUcapanUltahAdmin()" title="Lihat pratinjau teks & kirim via WhatsApp" style="background: #25D366; border: none; font-size: 0.8rem;">
+                            <i class="bi bi-whatsapp"></i>
+                            <span>Kirim / Pratinjau</span>
+                        </button>
+                    </div>
                 </div>
                 <div class="d-flex flex-wrap gap-2 align-items-center">
                     <?php if ($ada_guru_ultah): ?>
@@ -404,6 +430,127 @@ if (!empty($demografi_siswa)) {
             </div>
         </div>
     </div>
+
+    <!-- Modal Pratinjau & Kirim Ucapan Ulang Tahun (Admin) -->
+    <div class="modal fade" id="modalUcapanUltahAdmin" tabindex="-1" aria-labelledby="modalUcapanUltahAdminLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg" style="border-radius: 20px; overflow: hidden;">
+                <div class="modal-header border-0 p-3 px-4" style="background: linear-gradient(135deg, #fdf2f8 0%, #fff1f2 100%); border-bottom: 1px solid #fce7f3 !important;">
+                    <div class="d-flex align-items-center gap-2">
+                        <span style="font-size: 1.6rem; line-height: 1;">🎂</span>
+                        <div>
+                            <h6 class="modal-title fw-bold mb-0" id="modalUcapanUltahAdminLabel" style="color: #9d174d;">Ucapan Ulang Tahun Hari Ini</h6>
+                            <small class="text-muted" style="font-size: 0.75rem;">Siap disalin atau dikirimkan ke WhatsApp / Grup</small>
+                        </div>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body p-4">
+                    <div class="mb-2 d-flex align-items-center justify-content-between">
+                        <label class="form-label small fw-bold text-muted mb-0 text-uppercase">
+                            <i class="bi bi-pencil-square me-1"></i> Format Teks Ucapan
+                        </label>
+                        <button type="button" class="btn btn-link text-decoration-none p-0 text-muted extra-small" onclick="resetUcapanUltahAdmin()" style="font-size: 0.75rem;">
+                            <i class="bi bi-arrow-counterclockwise"></i> Reset Teks
+                        </button>
+                    </div>
+                    <textarea id="textareaUcapanUltahAdmin" class="form-control p-3 mb-3" rows="8" style="font-size: 0.9rem; line-height: 1.6; border-radius: 12px; border: 1.5px solid #fce7f3; background: #fffdfd; font-family: inherit; resize: vertical;"><?= htmlspecialchars($default_teks_ucapan_adm) ?></textarea>
+                    <div class="alert alert-light border small p-2.5 mb-0 text-muted d-flex align-items-center gap-2" style="border-radius: 10px; font-size: 0.78rem;">
+                        <i class="bi bi-info-circle-fill text-primary fs-6"></i>
+                        <div>Teks ucapan mencakup seluruh siswa dan guru yang berulang tahun hari ini. Anda dapat mengedit teks sebelum menyalin atau mengirimkannya.</div>
+                    </div>
+                </div>
+                <div class="modal-footer border-0 p-3 px-4 bg-light d-flex justify-content-between">
+                    <button type="button" class="btn btn-secondary rounded-pill px-4 btn-sm fw-bold" data-bs-dismiss="modal">Tutup</button>
+                    <div class="d-flex gap-2">
+                        <button type="button" class="btn btn-light border rounded-pill px-3 py-1.5 btn-sm fw-bold shadow-sm btn-copy-ultah-action" onclick="copyUcapanUltahAdmin()" style="color: #be185d; border-color: #fbcfe8; background: #fff;">
+                            <i class="bi bi-clipboard-check-fill me-1" style="color: #be185d;"></i> Salin Teks
+                        </button>
+                        <button type="button" class="btn btn-success text-white rounded-pill px-3 py-1.5 btn-sm fw-bold shadow-sm" onclick="sendWhatsAppUcapanUltahAdmin()" style="background: #25D366; border: none;">
+                            <i class="bi bi-whatsapp me-1"></i> Kirim ke WhatsApp
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const DEFAULT_TEKS_UCAPAN_ADMIN = <?= json_encode($default_teks_ucapan_adm) ?>;
+
+        function resetUcapanUltahAdmin() {
+            const textarea = document.getElementById('textareaUcapanUltahAdmin');
+            if (textarea) textarea.value = DEFAULT_TEKS_UCAPAN_ADMIN;
+        }
+
+        function openModalUcapanUltahAdmin() {
+            const modalEl = document.getElementById('modalUcapanUltahAdmin');
+            if (modalEl && typeof bootstrap !== 'undefined') {
+                bootstrap.Modal.getOrCreateInstance(modalEl).show();
+            }
+        }
+
+        function sendWhatsAppUcapanUltahAdmin() {
+            const textarea = document.getElementById('textareaUcapanUltahAdmin');
+            const text = textarea ? textarea.value : DEFAULT_TEKS_UCAPAN_ADMIN;
+            window.open('https://api.whatsapp.com/send?text=' + encodeURIComponent(text), '_blank');
+        }
+
+        function copyUcapanUltahAdmin() {
+            const textarea = document.getElementById('textareaUcapanUltahAdmin');
+            const text = textarea ? textarea.value : DEFAULT_TEKS_UCAPAN_ADMIN;
+
+            function showSuccessFeedback() {
+                if (typeof Swal !== 'undefined') {
+                    Swal.fire({
+                        icon: 'success',
+                        title: 'Ucapan Berhasil Disalin!',
+                        text: 'Teks ucapan ulang tahun sudah disalin ke clipboard dan siap dikirim ke WhatsApp / Grup.',
+                        timer: 2000,
+                        showConfirmButton: false,
+                        toast: true,
+                        position: 'top-end'
+                    });
+                } else {
+                    alert('Teks ucapan berhasil disalin ke clipboard!');
+                }
+
+                const buttons = document.querySelectorAll('.btn-copy-ultah-action');
+                buttons.forEach(btn => {
+                    const orig = btn.innerHTML;
+                    btn.innerHTML = '<i class="bi bi-check2-circle text-success me-1"></i> <span class="text-success">Tersalin!</span>';
+                    setTimeout(() => { btn.innerHTML = orig; }, 2000);
+                });
+            }
+
+            if (navigator.clipboard && window.isSecureContext) {
+                navigator.clipboard.writeText(text).then(showSuccessFeedback).catch(() => {
+                    fallbackCopyUltahAdmin(text, showSuccessFeedback);
+                });
+            } else {
+                fallbackCopyUltahAdmin(text, showSuccessFeedback);
+            }
+        }
+
+        function fallbackCopyUltahAdmin(text, callback) {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.style.position = 'fixed';
+            ta.style.left = '-9999px';
+            ta.style.top = '0';
+            document.body.appendChild(ta);
+            ta.focus();
+            ta.select();
+            try {
+                const successful = document.execCommand('copy');
+                if (successful && callback) callback();
+            } catch (e) {
+                console.error('Copy failed', e);
+                alert('Gagal menyalin otomatis. Silakan buka menu Pratinjau dan salin teks secara manual.');
+            }
+            document.body.removeChild(ta);
+        }
+    </script>
     <?php endif; ?>
 
     <!-- ==========================================

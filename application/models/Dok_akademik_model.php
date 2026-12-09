@@ -63,6 +63,54 @@ class Dok_akademik_model extends CI_Model {
             INDEX (atp_id),
             INDEX (guru_id)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;");
+
+        foreach (['tbl_cp', 'tbl_atp', 'tbl_tp'] as $tbl) {
+            if ($this->db->table_exists($tbl)) {
+                if (!$this->db->field_exists('sumber', $tbl)) {
+                    $this->db->query("ALTER TABLE {$tbl} ADD COLUMN sumber VARCHAR(50) NOT NULL DEFAULT 'Kementerian'");
+                }
+                if (!$this->db->field_exists('referensi_regulasi', $tbl)) {
+                    $this->db->query("ALTER TABLE {$tbl} ADD COLUMN referensi_regulasi VARCHAR(150) NULL DEFAULT NULL");
+                }
+            }
+        }
+    }
+
+    public function ensure_menu_registered()
+    {
+        if (!$this->db->table_exists('tbl_menu') || !$this->db->table_exists('tbl_submenu')) {
+            return;
+        }
+        $exists = $this->db->where('url', 'dok_akademik')->get('tbl_submenu')->row();
+        if ($exists) {
+            return;
+        }
+
+        $parent = $this->db->where('title', 'Kurikulum Center')->get('tbl_menu')->row();
+        if (!$parent) {
+            $parent = $this->db->where('title', 'Akademik')->get('tbl_menu')->row();
+        }
+        if (!$parent) {
+            $parent = $this->db->where('url', '#')->where('is_active', 1)->order_by('urutan', 'ASC')->get('tbl_menu')->row();
+        }
+        if (!$parent) {
+            return;
+        }
+
+        $fields = $this->db->list_fields('tbl_submenu');
+        $row = [
+            'menu_id'          => (int) $parent->id,
+            'kategori_submenu' => in_array('kategori_submenu', $fields, true) ? 'Administrasi Guru' : null,
+            'title'            => 'CP, TP & ATP (Kementerian)',
+            'url'              => 'dok_akademik',
+            'akses_role'       => 'administrator,superadmin,admin,kurikulum,wakasek,operator,kepsek,guru',
+            'urutan'           => 8,
+            'is_active'        => 1,
+        ];
+        if (in_array('akses_users', $fields, true)) {
+            $row['akses_users'] = '';
+        }
+        $this->db->insert('tbl_submenu', array_intersect_key($row, array_flip($fields)));
     }
 
     /**
@@ -286,5 +334,258 @@ class Dok_akademik_model extends CI_Model {
         $this->db->order_by('kelas', 'ASC');
         $this->db->order_by('kode_atp', 'ASC');
         return $this->db->get('tbl_atp')->result();
+    }
+
+    /**
+     * Sinkronisasi / Seed template CP, ATP, dan TP Referensi Kementerian ke tbl_mapel sekolah.
+     */
+    public function seed_kemendikdasmen_defaults()
+    {
+        $this->load->library('cp_kemendikdasmen_data');
+        $templates = Cp_kemendikdasmen_data::get_templates();
+        $regulasi = Cp_kemendikdasmen_data::get_regulasi_label();
+
+        $mapels = $this->db->order_by('no_urut', 'ASC')->get('tbl_mapel')->result();
+        if (empty($mapels)) {
+            return ['cp' => 0, 'atp' => 0, 'tp' => 0, 'matched_mapel' => 0];
+        }
+
+        $stats = ['cp' => 0, 'atp' => 0, 'tp' => 0, 'matched_mapel' => 0];
+        $matched_ids = [];
+
+        foreach ($mapels as $m) {
+            $m_name = strtolower(trim((string) $m->nama_mapel));
+            $chosen_tpl = null;
+
+            // Cari kecocokan paling spesifik terlebih dahulu
+            foreach ($templates as $tpl) {
+                foreach ($tpl['keywords'] as $kw) {
+                    if ($kw === 'ipa' || $kw === 'ips') {
+                        continue; // fallback belakangan agar Fisika/Kimia/Biologi tidak tertimpa
+                    }
+                    if (strpos($m_name, $kw) !== false) {
+                        $chosen_tpl = $tpl;
+                        break 2;
+                    }
+                }
+            }
+
+            if (!$chosen_tpl) {
+                continue;
+            }
+
+            $matched_ids[$m->id] = true;
+            foreach ($chosen_tpl['cp'] as $cp_item) {
+                $existing_cp = $this->db->where([
+                    'mapel_id' => $m->id,
+                    'guru_id'  => 0,
+                    'fase'     => $cp_item['fase'],
+                    'elemen'   => $cp_item['elemen'],
+                ])->get('tbl_cp')->row();
+
+                if ($existing_cp) {
+                    $cp_id = (int) $existing_cp->id;
+                } else {
+                    $cp_id = $this->insert_cp([
+                        'guru_id'            => 0,
+                        'mapel_id'           => $m->id,
+                        'fase'               => $cp_item['fase'],
+                        'elemen'             => $cp_item['elemen'],
+                        'deskripsi_cp'       => $cp_item['deskripsi_cp'],
+                        'sumber'             => 'Kementerian',
+                        'referensi_regulasi' => $regulasi,
+                    ]);
+                    $stats['cp']++;
+                }
+
+                if (!empty($cp_item['atp'])) {
+                    foreach ($cp_item['atp'] as $atp_item) {
+                        $existing_atp = $this->db->where([
+                            'mapel_id' => $m->id,
+                            'guru_id'  => 0,
+                            'cp_id'    => $cp_id,
+                            'kode_atp' => $atp_item['kode_atp'],
+                        ])->get('tbl_atp')->row();
+
+                        if ($existing_atp) {
+                            $atp_id = (int) $existing_atp->id;
+                        } else {
+                            $atp_id = $this->insert_atp([
+                                'cp_id'              => $cp_id,
+                                'guru_id'            => 0,
+                                'mapel_id'           => $m->id,
+                                'kode_atp'           => $atp_item['kode_atp'],
+                                'materi_pokok'       => $atp_item['materi_pokok'],
+                                'alur_pembelajaran'  => $atp_item['alur_pembelajaran'],
+                                'alokasi_waktu'      => $atp_item['alokasi_waktu'],
+                                'kelas'              => $atp_item['kelas'],
+                                'semester'           => $atp_item['semester'],
+                                'sumber'             => 'Kementerian',
+                                'referensi_regulasi' => $regulasi,
+                            ]);
+                            $stats['atp']++;
+                        }
+
+                        if (!empty($atp_item['tps'])) {
+                            foreach ($atp_item['tps'] as $tp_row) {
+                                $existing_tp = $this->db->where([
+                                    'mapel_id' => $m->id,
+                                    'guru_id'  => 0,
+                                    'atp_id'   => $atp_id,
+                                    'kode_tp'  => $tp_row[0],
+                                ])->get('tbl_tp')->row();
+
+                                if (!$existing_tp) {
+                                    $this->insert_tp([
+                                        'cp_id'                  => $cp_id,
+                                        'atp_id'                 => $atp_id,
+                                        'guru_id'                => 0,
+                                        'mapel_id'               => $m->id,
+                                        'kode_tp'                => $tp_row[0],
+                                        'deskripsi_tp'           => $tp_row[1],
+                                        'indikator_ketercapaian' => $tp_row[2],
+                                        'kelas'                  => $atp_item['kelas'],
+                                        'semester'               => $atp_item['semester'],
+                                        'sumber'                 => 'Kementerian',
+                                        'referensi_regulasi'     => $regulasi,
+                                    ]);
+                                    $stats['tp']++;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        $stats['matched_mapel'] = count($matched_ids);
+        return $stats;
+    }
+
+    /**
+     * Adopsi (salin) 1 CP Kementerian beserta ATP dan TP turunannya ke perangkat pribadi guru.
+     */
+    public function adopt_cp_for_guru($cp_id, $guru_id)
+    {
+        $cp = $this->get_cp_by_id((int) $cp_id);
+        if (!$cp || (int) $guru_id <= 0) {
+            return false;
+        }
+
+        $new_cp_id = $this->insert_cp([
+            'guru_id'            => (int) $guru_id,
+            'mapel_id'           => $cp->mapel_id,
+            'fase'               => $cp->fase,
+            'elemen'             => $cp->elemen,
+            'deskripsi_cp'       => $cp->deskripsi_cp,
+            'sumber'             => 'Adopsi Guru',
+            'referensi_regulasi' => $cp->referensi_regulasi ?? 'Kurikulum Merdeka',
+        ]);
+
+        $atps = $this->db->where('cp_id', $cp->id)->order_by('id', 'ASC')->get('tbl_atp')->result();
+        foreach ($atps as $atp) {
+            $new_atp_id = $this->insert_atp([
+                'cp_id'              => $new_cp_id,
+                'guru_id'            => (int) $guru_id,
+                'mapel_id'           => $atp->mapel_id,
+                'kode_atp'           => $atp->kode_atp,
+                'materi_pokok'       => $atp->materi_pokok,
+                'alur_pembelajaran'  => $atp->alur_pembelajaran,
+                'alokasi_waktu'      => $atp->alokasi_waktu,
+                'kelas'              => $atp->kelas,
+                'semester'           => $atp->semester,
+                'sumber'             => 'Adopsi Guru',
+                'referensi_regulasi' => $atp->referensi_regulasi ?? 'Kurikulum Merdeka',
+            ]);
+
+            $tps = $this->db->where('atp_id', $atp->id)->order_by('id', 'ASC')->get('tbl_tp')->result();
+            foreach ($tps as $tp) {
+                $this->insert_tp([
+                    'cp_id'                  => $new_cp_id,
+                    'atp_id'                 => $new_atp_id,
+                    'guru_id'                => (int) $guru_id,
+                    'mapel_id'               => $tp->mapel_id,
+                    'kode_tp'                => $tp->kode_tp,
+                    'deskripsi_tp'           => $tp->deskripsi_tp,
+                    'indikator_ketercapaian' => $tp->indikator_ketercapaian,
+                    'kelas'                  => $tp->kelas,
+                    'semester'               => $tp->semester,
+                    'sumber'                 => 'Adopsi Guru',
+                    'referensi_regulasi'     => $tp->referensi_regulasi ?? 'Kurikulum Merdeka',
+                ]);
+            }
+        }
+
+        return $new_cp_id;
+    }
+
+    /**
+     * Mengambil struktur hierarki Bagan Administrasi Guru: CP -> ATP -> TP
+     */
+    public function get_bagan_struktur($mapel_id = null, $fase = null, $sumber_mode = 'semua', $guru_id = null)
+    {
+        $this->db->select('cp.*, m.nama_mapel, m.kode_mapel, g.guru_namalengkap');
+        $this->db->from('tbl_cp cp');
+        $this->db->join('tbl_mapel m', 'cp.mapel_id = m.id', 'left');
+        $this->db->join('tbl_guru g', 'cp.guru_id = g.guru_id', 'left');
+        if ($mapel_id) {
+            $this->db->where('cp.mapel_id', (int) $mapel_id);
+        }
+        if ($fase) {
+            $this->db->where('cp.fase', $fase);
+        }
+        if ($sumber_mode === 'kementerian') {
+            $this->db->where('cp.guru_id', 0);
+        } elseif ($sumber_mode === 'pribadi' && $guru_id) {
+            $this->db->where('cp.guru_id', (int) $guru_id);
+        }
+        $this->db->order_by('m.no_urut', 'ASC');
+        $this->db->order_by('m.nama_mapel', 'ASC');
+        $this->db->order_by('cp.fase', 'ASC');
+        $this->db->order_by('cp.id', 'ASC');
+        $cps = $this->db->get()->result();
+
+        if (empty($cps)) {
+            return [];
+        }
+
+        $cp_ids = array_map(function ($r) {
+            return (int) $r->id;
+        }, $cps);
+
+        $atps_raw = $this->db->where_in('cp_id', $cp_ids)
+            ->order_by('kelas', 'ASC')
+            ->order_by('semester', 'ASC')
+            ->order_by('kode_atp', 'ASC')
+            ->get('tbl_atp')->result();
+
+        $tps_raw = $this->db->where_in('cp_id', $cp_ids)
+            ->order_by('kelas', 'ASC')
+            ->order_by('semester', 'ASC')
+            ->order_by('kode_tp', 'ASC')
+            ->get('tbl_tp')->result();
+
+        $tp_by_atp = [];
+        $tp_orphan_by_cp = [];
+        foreach ($tps_raw as $tp) {
+            if (!empty($tp->atp_id)) {
+                $tp_by_atp[(int) $tp->atp_id][] = $tp;
+            } else {
+                $tp_orphan_by_cp[(int) $tp->cp_id][] = $tp;
+            }
+        }
+
+        $atp_by_cp = [];
+        foreach ($atps_raw as $atp) {
+            $atp->tps = $tp_by_atp[(int) $atp->id] ?? [];
+            $atp_by_cp[(int) $atp->cp_id][] = $atp;
+        }
+
+        foreach ($cps as $cp) {
+            $cp->atps = $atp_by_cp[(int) $cp->id] ?? [];
+            $cp->orphan_tps = $tp_orphan_by_cp[(int) $cp->id] ?? [];
+        }
+
+        return $cps;
     }
 }

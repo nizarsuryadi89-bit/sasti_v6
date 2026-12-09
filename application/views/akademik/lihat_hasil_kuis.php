@@ -166,10 +166,15 @@
         
         foreach ($hasil as $h) {
             $jawaban_per_siswa = json_decode((string) ($h->jawaban_json ?? '[]'), true) ?? [];
-            if (!$jawaban_per_siswa) continue;
+            $selected_ids = json_decode((string) ($h->soal_terpilih ?? ''), true);
+            if (is_array($selected_ids) && !empty($selected_ids)) {
+                $selected_ids = array_map('intval', $selected_ids);
+                if (!in_array((int) $s->id, $selected_ids, true)) continue;
+            }
             
             $total_jawab++;
             $user_ans = $jawaban_per_siswa[$s->id] ?? null;
+            if ($user_ans === null) continue;
             
             // Check Correct
             if ($s->tipe_soal == 'pilihan_ganda') {
@@ -217,15 +222,25 @@
 
     // === Detail Point Per Soal Per Siswa ===
     $detail_per_siswa = [];
-    $total_bobot = 0;
-    foreach ($soal as $s) {
-        $total_bobot += isset($s->bobot) ? floatval($s->bobot) : 1;
-    }
     foreach ($hasil as $h) {
         $jawaban_siswa = json_decode((string) ($h->jawaban_json ?? '[]'), true) ?? [];
+        $selected_ids = json_decode((string) ($h->soal_terpilih ?? ''), true);
+        $soal_siswa = $soal;
+        if (is_array($selected_ids) && !empty($selected_ids)) {
+            $selected_ids = array_map('intval', $selected_ids);
+            $soal_siswa = array_values(array_filter($soal, function ($s) use ($selected_ids) {
+                return in_array((int) $s->id, $selected_ids, true);
+            }));
+        }
+
+        $total_bobot = 0;
+        foreach ($soal_siswa as $s) {
+            $total_bobot += isset($s->bobot) ? floatval($s->bobot) : 1;
+        }
+
         $detail = [];
         $total_point_earned = 0;
-        foreach ($soal as $s) {
+        foreach ($soal_siswa as $s) {
             $bobot = isset($s->bobot) ? floatval($s->bobot) : 1;
             $user_ans = null;
             $is_benar = false;
@@ -240,8 +255,8 @@
             $ceklis_info = null;
 
             if ($user_ans !== null) {
-                if ($s->tipe_soal == 'pilihan_ganda') {
-                    $is_benar = ($user_ans == $s->jawaban_benar);
+                if ($s->tipe_soal == 'pilihan_ganda' || $s->tipe_soal == 'benar_salah') {
+                    $is_benar = (strtoupper(trim((string) $user_ans)) === strtoupper(trim((string) $s->jawaban_benar)));
                     if ($is_benar) $point = $bobot;
                 } elseif ($s->tipe_soal == 'ceklis') {
                     // === PARTIAL SCORING CEKLIS DENGAN PENALTI ===
@@ -382,6 +397,10 @@
             'jumlah_kosong'=> count(array_filter($detail, function($d) { return $d['jawaban_siswa'] === null; })),
         ];
     }
+
+    usort($hasil, function ($a, $b) {
+        return (float) $b->skor <=> (float) $a->skor;
+    });
 
     // === STATISTIK KETUNTASAN & EVALUASI GURU ===
     $kkm = isset($kuis->kkm) && $kuis->kkm > 0 ? (float)$kuis->kkm : 75;
@@ -687,6 +706,9 @@
                         <div>
                             <h5 class="fw-bold text-dark mb-1">Rincian Nilai & Rekomendasi Tiap Siswa</h5>
                             <small class="text-muted">Daftar peringkat, capaian nilai, dan arahan tindakan yang wajib dilakukan siswa</small>
+                            <span id="quizLiveStatus" class="badge bg-success bg-opacity-10 text-success border border-success rounded-pill ms-2">
+                                Live · memeriksa nilai tiap 10 detik
+                            </span>
                         </div>
                         <div class="d-flex align-items-center gap-2">
                             <button type="submit" form="formResetMassal" class="btn btn-sm btn-danger rounded-pill px-3 py-2 fw-bold" onclick="return confirm('Apakah Anda yakin ingin mereset hasil siswa yang dipilih? Mereka akan mengerjakan kuis dari awal.')" title="Reset Terpilih"><i class="bi bi-arrow-clockwise me-1"></i> Reset Terpilih</button>
@@ -724,7 +746,12 @@
                                         }
                                     }
                                 ?>
-                                <tr>
+                                <tr data-live-result="1"
+                                    data-hasil-id="<?= (int) $h->id ?>"
+                                    data-score="<?= htmlspecialchars((string) $h->skor, ENT_QUOTES, 'UTF-8') ?>"
+                                    data-status="<?= htmlspecialchars((string) ($h->status ?? ''), ENT_QUOTES, 'UTF-8') ?>"
+                                    data-finished-at="<?= htmlspecialchars((string) ($h->waktu_selesai ?? ''), ENT_QUOTES, 'UTF-8') ?>"
+                                    data-violations="<?= (int) ($h->jumlah_pelanggaran ?? 0) ?>">
                                     <td class="text-center">
                                         <input class="form-check-input check-item" type="checkbox" name="hasil_ids[]" value="<?= $h->id ?>">
                                     </td>
@@ -795,6 +822,21 @@
                                                     (<strong>Soal #<?= implode(', #', array_slice($soal_salah_siswa, 0, 3)) . (count($soal_salah_siswa) > 3 ? '...' : '') ?></strong>),
                                                 <?php endif; ?>
                                                 dan selesaikan kuis remedial.
+                                            </div>
+                                        <?php endif; ?>
+                                        <?php
+                                        $jml_pelanggaran = isset($h->jumlah_pelanggaran) ? (int) $h->jumlah_pelanggaran : 0;
+                                        if ($jml_pelanggaran > 0):
+                                            $log_items = !empty($h->log_pelanggaran) ? json_decode((string) $h->log_pelanggaran, true) : [];
+                                            $last_alasan = (is_array($log_items) && !empty($log_items)) ? (end($log_items)['alasan'] ?? '') : '';
+                                        ?>
+                                            <div class="mt-1">
+                                                <span class="badge bg-warning text-dark border border-warning rounded-pill px-2 py-1" style="font-size: 0.7rem;" title="<?= htmlspecialchars($last_alasan ?: 'Terdeteksi meninggalkan halaman kuis') ?>">
+                                                    <i class="bi bi-exclamation-triangle-fill text-danger me-1"></i>Pelanggaran: <?= $jml_pelanggaran ?>x
+                                                </span>
+                                                <?php if ($last_alasan !== ''): ?>
+                                                    <div class="text-muted mt-1" style="font-size: 0.7rem;"><?= htmlspecialchars($last_alasan) ?></div>
+                                                <?php endif; ?>
                                             </div>
                                         <?php endif; ?>
                                     </td>
@@ -1709,6 +1751,7 @@
         var table = $('#tableHasil').DataTable({
             paging: true,
             pageLength: 25,
+            stateSave: true,
             lengthMenu: [[10, 25, 50, -1], [10, 25, 50, "Semua"]],
             columnDefs: [{ orderable: false, targets: 0 }],
             language: {
@@ -1751,6 +1794,107 @@
             });
         });
 
+        function normalizeLiveResults(results) {
+            return results.map(function(result) {
+                return [
+                    parseInt(result.id, 10) || 0,
+                    (Number(result.skor) || 0).toFixed(2),
+                    String(result.status || ''),
+                    String(result.waktu_selesai || ''),
+                    parseInt(result.jumlah_pelanggaran, 10) || 0
+                ];
+            }).sort(function(a, b) {
+                return a[0] - b[0];
+            });
+        }
+
+        function renderedLiveResults() {
+            return normalizeLiveResults(table.rows().nodes().toArray().map(function(row) {
+                var $row = $(row);
+                return {
+                    id: $row.attr('data-hasil-id'),
+                    skor: $row.attr('data-score'),
+                    status: $row.attr('data-status'),
+                    waktu_selesai: $row.attr('data-finished-at'),
+                    jumlah_pelanggaran: $row.attr('data-violations')
+                };
+            }));
+        }
+
+        var initialLiveResults = JSON.stringify(renderedLiveResults());
+        var liveCheckInFlight = false;
+        var liveReloadPending = false;
+
+        function canReloadForLiveResults() {
+            return document.visibilityState === 'visible'
+                && $('#list-view').hasClass('active')
+                && $('.modal.show').length === 0
+                && $('#formResetMassal .check-item:checked').length === 0
+                && $('input:focus, textarea:focus, select:focus').length === 0;
+        }
+
+        function showLiveReloadButton() {
+            $('#quizLiveStatus')
+                .removeClass('bg-success text-success border-success')
+                .addClass('bg-warning text-dark border-warning')
+                .html('<button type="button" id="reloadChangedScores" class="btn btn-link btn-sm text-dark fw-bold p-0">Nilai baru tersedia · muat ulang</button>');
+        }
+
+        function checkLiveResults() {
+            if (document.visibilityState !== 'visible' || liveCheckInFlight) return;
+            liveCheckInFlight = true;
+
+            $.ajax({
+                url: '<?= base_url("akademik/hasil_kuis_realtime_ajax/" . $kuis->id) ?>',
+                type: 'GET',
+                data: { rombel: <?= json_encode((string) ($rombel_filter ?? '')) ?> },
+                dataType: 'json',
+                cache: false
+            }).done(function(response) {
+                if (!response || !response.success || !Array.isArray(response.results)) {
+                    $('#quizLiveStatus').removeClass('bg-success text-success border-success').addClass('bg-warning text-dark border-warning').text('Sinkronisasi nilai gagal');
+                    return;
+                }
+
+                if (JSON.stringify(normalizeLiveResults(response.results)) !== initialLiveResults) {
+                    liveReloadPending = true;
+                    if (canReloadForLiveResults()) {
+                        $('#quizLiveStatus').removeClass('bg-success text-success border-success').addClass('bg-warning text-dark border-warning').text('Nilai baru ditemukan · memuat ulang...');
+                        window.location.reload();
+                    } else {
+                        showLiveReloadButton();
+                    }
+                    return;
+                }
+
+                $('#quizLiveStatus').removeClass('bg-warning text-dark border-warning').addClass('bg-success text-success border-success')
+                    .text('Live · diperiksa ' + new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+            }).fail(function() {
+                $('#quizLiveStatus').removeClass('bg-success text-success border-success').addClass('bg-warning text-dark border-warning').text('Sinkronisasi nilai tertunda');
+            }).always(function() {
+                liveCheckInFlight = false;
+            });
+        }
+
+        $(document).on('click', '#reloadChangedScores', function() {
+            window.location.reload();
+        });
+
+        $(document).on('focusout', '#tableHasil_filter input', function() {
+            if (liveReloadPending) {
+                setTimeout(function() {
+                    if (canReloadForLiveResults()) window.location.reload();
+                }, 100);
+            }
+        });
+
+        $('#resultTabs button[data-bs-toggle="tab"]').on('shown.bs.tab', function() {
+            if (liveReloadPending && canReloadForLiveResults()) window.location.reload();
+        });
+
+        setInterval(checkLiveResults, 10000);
+        document.addEventListener('visibilitychange', checkLiveResults);
+
         // Auto reload banner diskualifikasi
         setInterval(function() {
             $.ajax({
@@ -1788,6 +1932,6 @@
                     }
                 }
             });
-        }, 5000);
+        }, 10000);
     });
 </script>

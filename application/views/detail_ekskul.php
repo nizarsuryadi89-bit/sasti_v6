@@ -6,10 +6,46 @@ if (!empty($ekskul->pembina_2)) {
         $pembina_2_nama = $guru2->guru_namalengkap;
     }
 }
-$is_admin = ($this->session->userdata('level') == 'administrator');
+$level = $this->session->userdata('level');
+$username = $this->session->userdata('username');
+$is_admin = ($level == 'administrator');
+$is_guru = ($level == 'guru');
+$is_siswa = ($level == 'siswa');
 $is_locked = (isset($ekskul->is_locked) && $ekskul->is_locked == '1');
-// Guru loses edit access if locked, but admin retains it
-$is_admin_or_guru = ($is_admin || ($this->session->userdata('level') == 'guru' && !$is_locked));
+
+// Cek apakah siswa saat ini adalah Ketua/Pengurus ekskul ini
+$is_ketua_or_pengurus = false;
+$role_badge_title = '';
+if ($is_siswa && !empty($username)) {
+    if (!empty($ekskul->ketua_nis) && $ekskul->ketua_nis == $username) {
+        $is_ketua_or_pengurus = true;
+        $role_badge_title = 'Ketua Ekskul';
+    } elseif (!empty($ekskul->wakil_nis) && $ekskul->wakil_nis == $username) {
+        $is_ketua_or_pengurus = true;
+        $role_badge_title = 'Wakil Ketua';
+    } elseif (!empty($ekskul->sekretaris_nis) && $ekskul->sekretaris_nis == $username) {
+        $is_ketua_or_pengurus = true;
+        $role_badge_title = 'Sekretaris';
+    } elseif (!empty($ekskul->bendahara_nis) && $ekskul->bendahara_nis == $username) {
+        $is_ketua_or_pengurus = true;
+        $role_badge_title = 'Bendahara';
+    } else {
+        $rombel_check = $this->db->get_where('tbl_ekskul_rombel', [
+            'ekskul_id' => $ekskul->ekskul_id,
+            'nis' => $username,
+            'status' => 'approved'
+        ])->row();
+        if ($rombel_check && in_array(strtolower(trim($rombel_check->jabatan_id)), ['ketua', 'ketua ekskul', 'wakil ketua', 'sekretaris', 'bendahara', 'pengurus'])) {
+            $is_ketua_or_pengurus = true;
+            $role_badge_title = (!empty($rombel_check->jabatan_id) && $rombel_check->jabatan_id != 'Anggota') ? $rombel_check->jabatan_id : 'Pengurus Ekskul';
+        }
+    }
+}
+
+// Hak kelola / edit: Admin selalu bisa. Guru dan Ketua/Pengurus bisa jika ekskul tidak sedang dikunci oleh Admin.
+$can_manage = isset($can_edit) ? $can_edit : ($is_admin || (($is_guru || $is_ketua_or_pengurus) && !$is_locked));
+$is_admin_or_guru = $can_manage;
+$can_absen = ($is_admin || $is_guru || $is_ketua_or_pengurus);
 ?>
 
 <style>
@@ -264,8 +300,8 @@ $is_admin_or_guru = ($is_admin || ($this->session->userdata('level') == 'guru' &
 <div class="detail-body">
     <!-- Back Navigation -->
     <div class="mb-4">
-        <a href="<?= base_url('ekskul') ?>" class="text-decoration-none text-muted fw-semibold">
-            <i class="bi bi-arrow-left me-2"></i> Kembali ke Manajemen Ekskul
+        <a href="<?= ($is_siswa) ? base_url('ekskul/pendaftaran') : base_url('ekskul') ?>" class="text-decoration-none text-muted fw-semibold">
+            <i class="bi bi-arrow-left me-2"></i> <?= ($is_siswa) ? 'Kembali ke Ekskul Saya' : 'Kembali ke Manajemen Ekskul' ?>
         </a>
     </div>
 
@@ -274,23 +310,36 @@ $is_admin_or_guru = ($is_admin || ($this->session->userdata('level') == 'guru' &
 <div>
     <div class="d-flex align-items-center flex-wrap gap-2">
         <?php if ($ekskul->ekskul_status == '1'): ?>
-            <span class="badge bg-success rounded-pill px-4 py-2 fs-6">Ekskul Aktif</span>
+            <span class="badge bg-success rounded-pill px-3 py-2 fs-6 shadow-sm"><i class="bi bi-check-circle me-1"></i> Ekskul Aktif</span>
         <?php else: ?>
-            <span class="badge bg-danger rounded-pill px-4 py-2 fs-6">Ekskul Non-Aktif</span>
+            <span class="badge bg-danger rounded-pill px-3 py-2 fs-6 shadow-sm"><i class="bi bi-x-circle me-1"></i> Ekskul Non-Aktif</span>
         <?php endif; ?>
+
+        <?php if ($is_ketua_or_pengurus): ?>
+            <span class="badge rounded-pill px-3 py-2 fs-6 shadow-sm fw-bold text-dark" style="background: linear-gradient(135deg, #fbbf24 0%, #f59e0b 100%);">
+                <i class="bi bi-shield-check me-1"></i> Mode: <?= $role_badge_title ?: 'Ketua Ekskul' ?>
+            </span>
+        <?php endif; ?>
+
+        <?php if ($is_locked): ?>
+            <span class="badge bg-secondary rounded-pill px-3 py-2 fs-6 shadow-sm">
+                <i class="bi bi-lock-fill me-1"></i> Terkunci Admin
+            </span>
+        <?php endif; ?>
+
         <?php if ($is_admin_or_guru): ?>
             <button class="btn btn-outline-light rounded-pill px-4 py-2 fw-bold shadow-sm" data-bs-toggle="modal" data-bs-target="#modalEditProfilEkskul">
                 <i class="bi bi-pencil-square me-2"></i> Edit Profil
             </button>
         <?php endif; ?>
-        <?php if ($is_admin || $this->session->userdata('level') == 'guru'): ?>
+        <?php if ($can_absen): ?>
             <a href="<?= base_url('ekskul/monitoring_absen/' . $ekskul->ekskul_id) ?>" class="btn rounded-pill px-4 py-2 fw-bold shadow-sm text-dark" style="background: linear-gradient(135deg, #fbbf24 0%, #f59e0b 100%); border: none;">
                 <i class="bi bi-qr-code-scan me-2"></i> Absensi Latihan
             </a>
         <?php endif; ?>
         <?php if ($is_admin): ?>
-            <a href="<?= base_url('ekskul/toggle_lock/' . $ekskul->ekskul_id) ?>" class="btn <?= $is_locked ? 'btn-danger' : 'btn-outline-danger' ?> rounded-pill px-4 py-2 fw-bold shadow-sm" style="<?= !$is_locked ? 'background-color: rgba(255,255,255,0.9);' : '' ?>" onclick="return confirm('<?= $is_locked ? 'Buka kunci pengisian ekskul ini?' : 'Kunci ekskul ini agar pembina tidak dapat menambah/mengedit data lagi?' ?>')">
-                <i class="bi <?= $is_locked ? 'bi-lock-fill' : 'bi-unlock-fill' ?> me-2"></i> <?= $is_locked ? 'Terkunci' : 'Kunci Pengisian' ?>
+            <a href="<?= base_url('ekskul/toggle_lock/' . $ekskul->ekskul_id) ?>" class="btn <?= $is_locked ? 'btn-danger' : 'btn-outline-danger' ?> rounded-pill px-4 py-2 fw-bold shadow-sm" style="<?= !$is_locked ? 'background-color: rgba(255,255,255,0.9);' : '' ?>" onclick="return confirm('<?= $is_locked ? 'Buka kunci pengisian ekskul ini?' : 'Kunci ekskul ini agar pembina/ketua tidak dapat menambah/mengedit data lagi?' ?>')">
+                <i class="bi <?= $is_locked ? 'bi-lock-fill' : 'bi-unlock-fill' ?> me-2"></i> <?= $is_locked ? 'Buka Kunci' : 'Kunci Pengisian' ?>
             </a>
         <?php endif; ?>
     </div>
@@ -579,15 +628,30 @@ $img_logo = !empty($ekskul->logo) ? base_url('assets/img/ekskul/' . $ekskul->log
                                                                  width="38"
                                                                  height="38"
                                                                  onerror="this.onerror=null;this.src='<?= base_url('assets/foto_siswa/default.png') ?>';">
-                                                            <div class="fw-bold text-dark"><?= htmlspecialchars($row->nama) ?></div>
+                                                            <div class="fw-bold text-dark d-flex align-items-center flex-wrap gap-1">
+                                                                <?= htmlspecialchars($row->nama) ?>
+                                                                <?php if ($row->nim == $ekskul->ketua_nis): ?>
+                                                                    <span class="badge bg-warning text-dark font-monospace" style="font-size: 0.65rem;"><i class="bi bi-star-fill me-1"></i>Ketua</span>
+                                                                <?php elseif ($row->nim == $ekskul->wakil_nis): ?>
+                                                                    <span class="badge bg-info text-dark font-monospace" style="font-size: 0.65rem;">Wakil</span>
+                                                                <?php elseif ($row->nim == $ekskul->sekretaris_nis): ?>
+                                                                    <span class="badge bg-success font-monospace" style="font-size: 0.65rem;">Sekretaris</span>
+                                                                <?php elseif ($row->nim == $ekskul->bendahara_nis): ?>
+                                                                    <span class="badge bg-primary font-monospace" style="font-size: 0.65rem;">Bendahara</span>
+                                                                <?php endif; ?>
+                                                            </div>
                                                         </div>
                                                     </td>
                                                     <td class="align-middle text-muted"><?= htmlspecialchars($row->rombel_nama) ?></td>
                                                     <?php if ($is_admin_or_guru): ?>
                                                         <td class="text-center align-middle">
-                                                            <a href="<?= base_url('ekskul/hapus_anggota/' . $ekskul->ekskul_id . '/' . $row->nim) ?>" class="btn btn-sm btn-outline-danger rounded-pill" onclick="return confirm('Yakin ingin mengeluarkan siswa ini dari ekskul?')" title="Keluarkan Anggota">
+                                                            <?php if ($is_siswa && $row->nim == $username && $row->nim == $ekskul->ketua_nis): ?>
+                                                                <span class="badge bg-light text-muted border">Ketua (Aktif)</span>
+                                                            <?php else: ?>
+                                                                <a href="<?= base_url('ekskul/hapus_anggota/' . $ekskul->ekskul_id . '/' . $row->nim) ?>" class="btn btn-sm btn-outline-danger rounded-pill" onclick="return confirm('Yakin ingin mengeluarkan siswa ini dari ekskul?')" title="Keluarkan Anggota">
                                                                 <i class="bi bi-person-x-fill"></i> Hapus
                                                             </a>
+                                                            <?php endif; ?>
                                                         </td>
                                                     <?php endif; ?>
                                                 </tr>
@@ -806,11 +870,39 @@ $img_logo = !empty($ekskul->logo) ? base_url('assets/img/ekskul/' . $ekskul->log
                                                         <span class="badge bg-<?= $badge_color ?> rounded-pill px-3 py-2 text-uppercase mb-2 d-inline-block" style="font-size: 0.7rem;">
                                                             <?= htmlspecialchars($l->status) ?>
                                                         </span>
-                                                        <?php if (!empty($l->foto_kegiatan)): ?>
-                                                            <br>
-                                                            <a href="<?= base_url('assets/img/ekskul/' . $l->foto_kegiatan) ?>" target="_blank" class="badge bg-info text-decoration-none rounded-pill px-3 py-2 mt-1">
-                                                                <i class="bi bi-image me-1"></i> Lihat Foto
-                                                            </a>
+                                                        <?php 
+                                                        $bukti_files = [];
+                                                        if (!empty($l->foto_kegiatan)) {
+                                                            $decoded = json_decode($l->foto_kegiatan, true);
+                                                            if (is_array($decoded)) {
+                                                                $bukti_files = array_values(array_filter($decoded));
+                                                            } elseif (strpos($l->foto_kegiatan, ',') !== false) {
+                                                                $bukti_files = array_values(array_filter(array_map('trim', explode(',', $l->foto_kegiatan))));
+                                                            } else {
+                                                                $bukti_files = [trim($l->foto_kegiatan)];
+                                                            }
+                                                        }
+                                                        ?>
+                                                        <?php if (!empty($bukti_files)): ?>
+                                                            <div class="d-flex align-items-center gap-1 flex-wrap mt-1">
+                                                                <?php foreach ($bukti_files as $idx => $bf): 
+                                                                    $ext = strtolower(pathinfo($bf, PATHINFO_EXTENSION));
+                                                                    $is_pdf = ($ext === 'pdf');
+                                                                ?>
+                                                                    <?php if ($is_pdf): ?>
+                                                                        <a href="<?= base_url('assets/img/ekskul/' . $bf) ?>" target="_blank" class="badge bg-danger text-decoration-none rounded-pill px-2.5 py-1.5 shadow-xs" title="Buka Dokumen PDF <?= $idx + 1 ?>">
+                                                                            <i class="bi bi-file-earmark-pdf me-1"></i>PDF
+                                                                        </a>
+                                                                    <?php else: ?>
+                                                                        <a href="<?= base_url('assets/img/ekskul/' . $bf) ?>" target="_blank" class="d-inline-block rounded-2 border overflow-hidden shadow-xs" title="Foto <?= $idx + 1 ?> (Klik untuk melihat)" style="width: 32px; height: 32px;">
+                                                                            <img src="<?= base_url('assets/img/ekskul/' . $bf) ?>" style="width: 100%; height: 100%; object-fit: cover;">
+                                                                        </a>
+                                                                    <?php endif; ?>
+                                                                <?php endforeach; ?>
+                                                            </div>
+                                                            <small class="text-muted d-block mt-1" style="font-size: 0.68rem;">
+                                                                <i class="bi bi-paperclip me-0.5"></i><?= count($bukti_files) ?> Berkas
+                                                            </small>
                                                         <?php endif; ?>
                                                     </td>
                                                     <?php if ($is_admin_or_guru): ?>
@@ -1291,11 +1383,19 @@ $img_logo = !empty($ekskul->logo) ? base_url('assets/img/ekskul/' . $ekskul->log
                             <textarea class="form-control" id="deskripsi_kegiatan" name="deskripsi_kegiatan" rows="3" placeholder="Bagaimana jalannya kegiatan? Apakah ada kendala?" <?= empty($proker) ? 'disabled' : '' ?>></textarea>
                         </div>
 
-                        <!-- Foto Bukti Kegiatan -->
+                        <!-- Bukti Kegiatan (Foto / PDF) -->
                         <div class="mb-3">
-                            <label for="foto_kegiatan" class="form-label">Foto Bukti Kegiatan (Ada Timestamp) <span class="text-danger">*</span></label>
-                            <input type="file" class="form-control" id="foto_kegiatan" name="foto_kegiatan" accept="image/*" required <?= empty($proker) ? 'disabled' : '' ?>>
-                            <small class="text-muted">Gunakan aplikasi kamera timestamp (seperti Timestamp Camera) untuk bukti foto kegiatan otentik. Maksimal 2MB.</small>
+                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                <label for="foto_kegiatan" class="form-label fw-bold mb-0">Bukti Kegiatan (Foto Timestamp / PDF) <span class="text-danger">*</span></label>
+                                <span class="badge bg-warning bg-opacity-10 text-dark border border-warning rounded-pill px-2 py-0.5" style="font-size: 0.72rem;">
+                                    <i class="bi bi-images me-1"></i> Maks. 6 Foto / Berkas
+                                </span>
+                            </div>
+                            <input type="file" class="form-control" id="foto_kegiatan" name="foto_kegiatan[]" accept="image/*,application/pdf" multiple required <?= empty($proker) ? 'disabled' : '' ?> onchange="previewMultiLPJ(this, 'tambah_preview_grid')">
+                            <small class="text-muted d-block mt-1">
+                                Anda dapat memilih hingga <strong>maksimal 6 foto</strong> (gunakan kamera timestamp) atau dokumen PDF. Maks. 10MB per berkas.
+                            </small>
+                            <div id="tambah_preview_grid" class="d-flex align-items-center gap-2 flex-wrap mt-2 p-2 bg-light rounded-3 border" style="display:none;"></div>
                         </div>
                     </div>
                     <div class="modal-footer bg-light border-0 p-4">
@@ -1360,14 +1460,27 @@ $img_logo = !empty($ekskul->logo) ? base_url('assets/img/ekskul/' . $ekskul->log
                             <textarea class="form-control" id="edit_deskripsi_kegiatan" name="deskripsi_kegiatan" rows="3"></textarea>
                         </div>
 
-                        <!-- Foto Bukti Kegiatan -->
+                        <!-- Bukti Kegiatan (Foto / PDF) -->
                         <div class="mb-3">
-                            <label for="edit_foto_kegiatan" class="form-label">Foto Bukti Kegiatan (Ada Timestamp)</label>
-                            <input type="file" class="form-control" id="edit_foto_kegiatan" name="foto_kegiatan" accept="image/*">
-                            <small class="text-muted">Biarkan kosong jika tidak ingin mengganti foto sebelumnya. Maksimal 2MB.</small>
-                            <div id="foto_kegiatan_preview" class="mt-2 text-center" style="display:none;">
-                                <img src="" id="img_preview" class="img-thumbnail" style="max-height: 150px;">
-                                <br><small class="text-primary mt-1 d-block">Foto saat ini</small>
+                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                <label for="edit_foto_kegiatan" class="form-label fw-bold mb-0">Bukti Kegiatan (Foto Timestamp / PDF)</label>
+                                <span class="badge bg-warning bg-opacity-10 text-dark border border-warning rounded-pill px-2 py-0.5" style="font-size: 0.72rem;">
+                                    <i class="bi bi-images me-1"></i> Maks. 6 Foto / Berkas
+                                </span>
+                            </div>
+                            <input type="file" class="form-control" id="edit_foto_kegiatan" name="foto_kegiatan[]" accept="image/*,application/pdf" multiple onchange="previewMultiLPJ(this, 'edit_new_preview_grid')">
+                            <small class="text-muted d-block mt-1">Biarkan kosong jika tidak ingin mengganti berkas sebelumnya. Jika memilih berkas baru, akan menggantikan berkas lama (Maksimal 6 foto/berkas).</small>
+                            
+                            <!-- Preview File Baru yang Dipilih -->
+                            <div id="edit_new_preview_grid" class="d-flex align-items-center gap-2 flex-wrap mt-2 p-2 bg-light rounded-3 border" style="display:none;"></div>
+
+                            <!-- List File Saat Ini di Database -->
+                            <div id="foto_kegiatan_preview_container" class="mt-3 p-3 border rounded-3 bg-light" style="display:none;">
+                                <div class="small fw-bold text-secondary mb-2 d-flex align-items-center justify-content-between">
+                                    <span><i class="bi bi-paperclip me-1"></i> Bukti Kegiatan Tersimpan Saat Ini:</span>
+                                    <span class="badge bg-secondary rounded-pill" id="count_existing_badge">0 Berkas</span>
+                                </div>
+                                <div id="foto_kegiatan_preview_list" class="d-flex align-items-center gap-2 flex-wrap"></div>
                             </div>
                         </div>
                     </div>
@@ -1774,6 +1887,59 @@ $img_logo = !empty($ekskul->logo) ? base_url('assets/img/ekskul/' . $ekskul->log
             .catch(error => console.error('Error fetching proker detail:', error));
     }
 
+    // Preview Multiple Foto / PDF LPJ
+    function previewMultiLPJ(input, targetGridId) {
+        const container = document.getElementById(targetGridId);
+        if (!container) return;
+        container.innerHTML = '';
+        
+        if (!input.files || input.files.length === 0) {
+            container.style.display = 'none';
+            return;
+        }
+
+        if (input.files.length > 6) {
+            alert('Perhatian: Anda memilih ' + input.files.length + ' berkas. Maksimal yang diizinkan adalah 6 foto / berkas per kegiatan.');
+            input.value = '';
+            container.style.display = 'none';
+            return;
+        }
+
+        container.style.display = 'flex';
+
+        for (let i = 0; i < input.files.length; i++) {
+            const file = input.files[i];
+            const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+
+            const item = document.createElement('div');
+            item.className = 'position-relative rounded-2 border overflow-hidden bg-white text-center shadow-xs p-1';
+            item.style.width = '64px';
+            item.style.height = '64px';
+
+            if (isPdf) {
+                item.innerHTML = `
+                    <div class="d-flex flex-column align-items-center justify-content-center h-100">
+                        <i class="bi bi-file-earmark-pdf-fill text-danger fs-4 mb-0"></i>
+                        <span class="text-truncate d-block text-muted" style="font-size:0.58rem; max-width:55px;">PDF</span>
+                    </div>
+                `;
+            } else {
+                const img = document.createElement('img');
+                img.style.width = '100%';
+                img.style.height = '100%';
+                img.style.objectFit = 'cover';
+                img.className = 'rounded-1';
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    img.src = e.target.result;
+                };
+                reader.readAsDataURL(file);
+                item.appendChild(img);
+            }
+            container.appendChild(item);
+        }
+    }
+
     // Edit LPJ
     function editLPJ(id) {
         fetch(`<?= base_url('ekskul/get_lpj_detail/') ?>${id}`)
@@ -1786,11 +1952,66 @@ $img_logo = !empty($ekskul->logo) ? base_url('assets/img/ekskul/' . $ekskul->log
                 document.getElementById('edit_realisasi_anggaran').value = formatRupiahJs(data.lpj.realisasi_anggaran);
                 document.getElementById('edit_deskripsi_kegiatan').value = data.lpj.deskripsi_kegiatan;
                 
+                // Reset file input & preview baru
+                document.getElementById('edit_foto_kegiatan').value = '';
+                const newPreview = document.getElementById('edit_new_preview_grid');
+                if (newPreview) {
+                    newPreview.style.display = 'none';
+                    newPreview.innerHTML = '';
+                }
+
+                // Parse berkas tersimpan
+                let files = [];
                 if (data.lpj.foto_kegiatan) {
-                    document.getElementById('img_preview').src = '<?= base_url('assets/img/ekskul/') ?>' + data.lpj.foto_kegiatan;
-                    document.getElementById('foto_kegiatan_preview').style.display = 'block';
-                } else {
-                    document.getElementById('foto_kegiatan_preview').style.display = 'none';
+                    try {
+                        const parsed = JSON.parse(data.lpj.foto_kegiatan);
+                        if (Array.isArray(parsed)) {
+                            files = parsed;
+                        } else if (typeof parsed === 'string') {
+                            files = [parsed];
+                        }
+                    } catch (e) {
+                        if (data.lpj.foto_kegiatan.includes(',')) {
+                            files = data.lpj.foto_kegiatan.split(',').map(s => s.trim());
+                        } else {
+                            files = [data.lpj.foto_kegiatan.trim()];
+                        }
+                    }
+                }
+
+                const listContainer = document.getElementById('foto_kegiatan_preview_list');
+                const boxContainer = document.getElementById('foto_kegiatan_preview_container');
+                if (listContainer && boxContainer) {
+                    listContainer.innerHTML = '';
+                    if (files.length > 0) {
+                        document.getElementById('count_existing_badge').innerText = files.length + ' Berkas';
+                        files.forEach((f, idx) => {
+                            const isPdf = f.toLowerCase().endsWith('.pdf');
+                            const url = '<?= base_url('assets/img/ekskul/') ?>' + f;
+                            const el = document.createElement('a');
+                            el.href = url;
+                            el.target = '_blank';
+                            el.className = 'd-inline-block rounded-2 border overflow-hidden shadow-xs text-decoration-none bg-white';
+                            el.style.width = '60px';
+                            el.style.height = '60px';
+                            el.title = isPdf ? 'Buka Dokumen PDF' : 'Foto ' + (idx + 1) + ' (Klik untuk melihat)';
+
+                            if (isPdf) {
+                                el.innerHTML = `
+                                    <div class="d-flex flex-column align-items-center justify-content-center h-100 p-1">
+                                        <i class="bi bi-file-earmark-pdf-fill text-danger fs-4 mb-0"></i>
+                                        <span class="text-truncate d-block text-dark" style="font-size:0.58rem; max-width:52px;">PDF</span>
+                                    </div>
+                                `;
+                            } else {
+                                el.innerHTML = `<img src="${url}" style="width:100%; height:100%; object-fit:cover;">`;
+                            }
+                            listContainer.appendChild(el);
+                        });
+                        boxContainer.style.display = 'block';
+                    } else {
+                        boxContainer.style.display = 'none';
+                    }
                 }
                 
                 var modal = new bootstrap.Modal(document.getElementById('modalEditLPJ'));

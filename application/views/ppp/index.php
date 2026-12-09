@@ -56,6 +56,9 @@
         <i class="bi bi-activity me-1"></i> Monitoring Harian
     </a>
     <?php endif; ?>
+    <a href="<?= base_url('poeibu') ?>" class="btn btn-success rounded-pill px-3 fw-bold text-white shadow-sm me-2">
+        <i class="bi bi-coin text-warning me-1"></i> Pelaporan Poe Ibu
+    </a>
     <a href="<?= base_url('absensi_ppp/rekap_ranking') ?>" class="btn btn-light border rounded-pill px-3 fw-bold text-primary shadow-sm me-2">
         <i class="bi bi-trophy-fill text-warning me-1"></i> Rekap Ranking PPP
     </a>

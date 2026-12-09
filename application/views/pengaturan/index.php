@@ -444,6 +444,15 @@ $system_info = isset($system_info) ? $system_info : [];
                     <span class="badge bg-secondary rounded-pill">ERP Config</span>
                 </button>
             </li>
+            <li class="flex-grow-1">
+                <button class="erp-tab-btn w-100 <?= $active_tab == 'wa' ? 'active' : '' ?>" id="tab-btn-wa" onclick="switchTab('wa')">
+                    <i class="bi bi-whatsapp fs-5 text-success"></i>
+                    <span>WhatsApp Gateway</span>
+                    <span class="badge <?= (($sekolah->wa_status ?? 'aktif') == 'aktif') ? 'bg-success' : 'bg-secondary' ?> rounded-pill">
+                        <?= ucfirst($sekolah->wa_status ?? 'Aktif') ?>
+                    </span>
+                </button>
+            </li>
         </ul>
     </div>
 
@@ -824,7 +833,7 @@ $system_info = isset($system_info) ? $system_info : [];
                 <ul class="text-muted small mb-0">
                     <li><b>Level Akun (users.level)</b>: Mengatur dashboard utama dan ruang lingkup otentikasi login dasar (Contoh: Administrator, Guru, Siswa, Operator, dsb).</li>
                     <li><b>Role Khusus (tbl_role_akses)</b>: Menetapkan penugasan tugas tambahan seperti Walikelas, Guru BP/BK, Pembina Ekskul, atau Tim Piket tanpa mengubah akun dasar guru.</li>
-                    <li><b>Hak Akses Menu (tbl_menu & tbl_submenu)</b>: Setiap menu dapat diatur role mana saja yang diizinkan membukanya dengan multi-pilihan role.</li>
+                    <li><b>Hak Akses Menu (tbl_menu & tbl_submenu)</b>: Setiap menu dapat diatur role mana saja maupun akun perorangan mana saja yang diizinkan membukanya.</li>
                 </ul>
             </div>
         </div>
@@ -871,13 +880,43 @@ $system_info = isset($system_info) ? $system_info : [];
                                 <th width="32%" class="ps-4">Navigasi (Menu & Sub)</th>
                                 <th width="14%">Kategori</th>
                                 <th width="16%">Target URL</th>
-                                <th>Hak Akses (Role)</th>
+                                <th>Hak Akses (Role & Akun)</th>
                                 <th class="text-center" width="8%">Urutan</th>
                                 <th class="text-center" width="8%">Status</th>
                                 <th class="text-center" width="12%">Aksi</th>
                             </tr>
                         </thead>
                         <tbody>
+                            <?php
+                            $akun_map = $akun_map ?? [];
+                            $render_access_badges = function ($roles_csv, $users_csv) use ($akun_map) {
+                                $roles = array_filter(array_map('trim', explode(',', (string) $roles_csv)), 'strlen');
+                                $users = array_filter(array_map('intval', explode(',', (string) $users_csv)), function ($id) { return $id > 0; });
+
+                                if (empty($roles) && empty($users)) {
+                                    echo '<span class="text-muted small fst-italic">Belum ada akses</span>';
+                                    return;
+                                }
+
+                                foreach ($roles as $r) {
+                                    echo '<span class="badge-role">' . html_escape($r) . '</span> ';
+                                }
+
+                                foreach ($users as $uid) {
+                                    if (isset($akun_map[$uid])) {
+                                        $ak = $akun_map[$uid];
+                                        $label = $ak->display_name;
+                                        $title = '@' . $ak->username . ' • ' . ucfirst((string) $ak->level);
+                                    } else {
+                                        $label = 'Akun #' . $uid;
+                                        $title = 'User ID #' . $uid;
+                                    }
+                                    echo '<span class="badge bg-info bg-opacity-10 text-info border border-info border-opacity-25 fw-semibold me-1 mb-1" title="' . html_escape($title) . '">'
+                                        . '<i class="bi bi-person-check-fill me-1"></i>' . html_escape($label)
+                                        . '</span>';
+                                }
+                            };
+                            ?>
                             <?php foreach ($menus as $m): ?>
                                 <!-- PARENT ROW -->
                                 <tr class="menu-tree-parent">
@@ -898,12 +937,7 @@ $system_info = isset($system_info) ? $system_info : [];
                                         <?php endif; ?>
                                     </td>
                                     <td>
-                                        <?php 
-                                        $roles = array_filter(explode(',', $m->akses_role));
-                                        foreach($roles as $r):
-                                        ?>
-                                            <span class="badge-role"><?= html_escape(trim($r)) ?></span>
-                                        <?php endforeach; ?>
+                                        <?php $render_access_badges($m->akses_role ?? '', $m->akses_users ?? ''); ?>
                                     </td>
                                     <td class="text-center fw-bold text-muted"><?= $m->urutan ?></td>
                                     <td class="text-center">
@@ -946,12 +980,7 @@ $system_info = isset($system_info) ? $system_info : [];
                                             <?php endif; ?>
                                         </td>
                                         <td>
-                                            <?php 
-                                            $sub_roles = array_filter(explode(',', $s->akses_role));
-                                            foreach($sub_roles as $sr):
-                                            ?>
-                                                <span class="badge-role"><?= html_escape(trim($sr)) ?></span>
-                                            <?php endforeach; ?>
+                                            <?php $render_access_badges($s->akses_role ?? '', $s->akses_users ?? ''); ?>
                                         </td>
                                         <td class="text-center text-muted small"><?= $s->urutan ?></td>
                                         <td class="text-center">
@@ -1242,11 +1271,353 @@ $system_info = isset($system_info) ? $system_info : [];
             </div>
         </form>
     </div>
+
+    <!-- ========================================================================= -->
+    <!-- TAB 5: SETTING WHATSAPP GATEWAY (FONNTE API) -->
+    <!-- ========================================================================= -->
+    <div class="tab-pane-content <?= $active_tab == 'wa' ? '' : 'd-none' ?>" id="pane-wa">
+        <div class="row g-4">
+            <!-- Kolom Kiri: Form Konfigurasi Kredensial -->
+            <div class="col-lg-7">
+                <form action="<?= base_url('pengaturan/update_wa_settings') ?>" method="post" id="formSettingWA">
+                    <div class="erp-section-card">
+                        <div class="erp-section-header">
+                            <div>
+                                <h5 class="fw-bold text-dark mb-0"><i class="bi bi-whatsapp me-2 text-success"></i> Konfigurasi WhatsApp Gateway</h5>
+                                <small class="text-muted">Kredensial API & Otomasi Pengiriman Pesan WhatsApp Resmi Sekolah.</small>
+                            </div>
+                            <span class="badge <?= (($sekolah->wa_status ?? 'aktif') == 'aktif') ? 'bg-success' : 'bg-secondary' ?> px-3 py-2 rounded-pill">
+                                <i class="bi bi-broadcast me-1"></i> <?= (($sekolah->wa_status ?? 'aktif') == 'aktif') ? 'Gateway Aktif' : 'Gateway Nonaktif' ?>
+                            </span>
+                        </div>
+                        <div class="card-body p-4">
+                            <!-- Status Gateway -->
+                            <div class="mb-4">
+                                <label class="form-label fw-bold text-dark d-block">Status Notifikasi WhatsApp</label>
+                                <div class="d-flex gap-3">
+                                    <div class="form-check form-check-inline p-3 border rounded-3 bg-light flex-fill cursor-pointer">
+                                        <input class="form-check-input" type="radio" name="wa_status" id="wa_status_aktif" value="aktif" 
+                                               <?= (($sekolah->wa_status ?? 'aktif') == 'aktif') ? 'checked' : '' ?>>
+                                        <label class="form-check-label fw-bold text-success cursor-pointer ms-1" for="wa_status_aktif">
+                                            <i class="bi bi-check-circle-fill me-1"></i> Aktif (Kirim Notifikasi)
+                                        </label>
+                                        <small class="d-block text-muted mt-1 ps-4">Sistem akan otomatis mengirim pesan WA ke orang tua/siswa saat ada presensi atau pelanggaran.</small>
+                                    </div>
+                                    <div class="form-check form-check-inline p-3 border rounded-3 bg-light flex-fill cursor-pointer">
+                                        <input class="form-check-input" type="radio" name="wa_status" id="wa_status_nonaktif" value="nonaktif" 
+                                               <?= (($sekolah->wa_status ?? '') == 'nonaktif') ? 'checked' : '' ?>>
+                                        <label class="form-check-label fw-bold text-secondary cursor-pointer ms-1" for="wa_status_nonaktif">
+                                            <i class="bi bi-pause-circle-fill me-1"></i> Nonaktif (Jeda Kirim)
+                                        </label>
+                                        <small class="d-block text-muted mt-1 ps-4">Otomasi pesan dihentikan sementara tanpa menghapus token yang tersimpan.</small>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Fonnte API Token -->
+                            <div class="mb-4">
+                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                    <label class="form-label fw-bold text-dark mb-0">
+                                        Fonnte API Token (Device Token) <span class="text-danger">*</span>
+                                    </label>
+                                    <a href="https://md.fonnte.com" target="_blank" class="small text-primary text-decoration-none">
+                                        <i class="bi bi-box-arrow-up-right me-1"></i> Buka Dashboard Fonnte
+                                    </a>
+                                </div>
+                                <div class="input-group">
+                                    <span class="input-group-text bg-light border-end-0"><i class="bi bi-key-fill text-muted"></i></span>
+                                    <input type="password" class="form-control border-start-0 border-end-0 font-monospace" name="wa_token" id="input_wa_token" 
+                                           value="<?= html_escape($sekolah->wa_token ?? 'P4ohzcsCqmN3EKT5VTGM') ?>" required placeholder="Masukkan Fonnte API Token">
+                                    <button class="btn btn-outline-secondary border-start-0" type="button" id="btnToggleToken">
+                                        <i class="bi bi-eye-fill" id="iconToggleToken"></i>
+                                    </button>
+                                </div>
+                                <small class="text-muted mt-1 d-block">
+                                    Token otentikasi dari perangkat WA yang sudah di-scan QR di <b>md.fonnte.com</b>. Token bawaan: <code>P4ohzcsCqmN3EKT5VTGM</code>.
+                                </small>
+                            </div>
+
+                            <!-- Nomor WhatsApp Pengirim (Sender / Label) -->
+                            <div class="mb-4">
+                                <label class="form-label fw-bold text-dark">Nomor Pengirim / Perangkat Resmi (Opsional)</label>
+                                <div class="input-group">
+                                    <span class="input-group-text bg-light border-end-0"><i class="bi bi-telephone-fill text-muted"></i></span>
+                                    <input type="text" class="form-control border-start-0" name="wa_sender" 
+                                           value="<?= html_escape($sekolah->wa_sender ?? '') ?>" placeholder="Contoh: 08123456789 atau Hotline SMAN 4">
+                                </div>
+                                <small class="text-muted mt-1 d-block">Sebagai catatan identitas nomor WhatsApp atau nama gateway yang sedang terhubung.</small>
+                            </div>
+
+                            <!-- Tombol Simpan -->
+                            <div class="d-flex justify-content-end pt-3 border-top">
+                                <button type="submit" class="btn btn-success rounded-pill px-4 fw-bold shadow-sm">
+                                    <i class="bi bi-check2-circle me-1"></i> Simpan Pengaturan WhatsApp
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </form>
+            </div>
+
+            <!-- Kolom Kanan: Live Testing & Info Alur -->
+            <div class="col-lg-5">
+                <!-- Panel Uji Coba Pengiriman Langsung -->
+                <div class="erp-section-card mb-4">
+                    <div class="erp-section-header bg-success bg-opacity-10">
+                        <div>
+                            <h6 class="fw-bold text-success mb-0"><i class="bi bi-send-check-fill me-2"></i> Uji Coba Pengiriman Pesan (Live Test)</h6>
+                            <small class="text-muted">Pastikan token valid & perangkat WA siap mengirim pesan.</small>
+                        </div>
+                    </div>
+                    <div class="card-body p-4">
+                        <div class="mb-3">
+                            <label class="form-label small fw-bold text-dark">Nomor WhatsApp Tujuan</label>
+                            <div class="input-group">
+                                <span class="input-group-text bg-light border-end-0"><i class="bi bi-phone text-muted"></i></span>
+                                <input type="text" class="form-control border-start-0" id="test_target_no" placeholder="Contoh: 08123456789 atau 62812...">
+                            </div>
+                            <small class="text-muted">Masukkan nomor WhatsApp aktif Anda untuk menerima pesan uji coba.</small>
+                        </div>
+
+                        <button type="button" class="btn btn-outline-success w-100 rounded-pill fw-bold" id="btnTestSendWA">
+                            <i class="bi bi-whatsapp me-1"></i> Kirim Pesan Uji Coba Sekarang
+                        </button>
+
+                        <div id="testResultBox" class="mt-3 d-none"></div>
+                    </div>
+                </div>
+
+                <!-- Info Modul Terintegrasi -->
+                <div class="erp-section-card bg-light border-0">
+                    <div class="card-body p-4">
+                        <h6 class="fw-bold text-dark mb-3"><i class="bi bi-diagram-3-fill me-2 text-primary"></i> Modul Terintegrasi Notifikasi WA</h6>
+                        <ul class="list-unstyled mb-0 d-flex flex-column gap-2 small">
+                            <li class="d-flex align-items-start gap-2">
+                                <i class="bi bi-check-circle-fill text-success mt-1"></i>
+                                <div>
+                                    <span class="fw-bold text-dark">Piket & Keterlambatan</span>
+                                    <div class="text-muted">Otomatis mengirim pesan pemberitahuan ke Orang Tua saat siswa tercatat kesiangan.</div>
+                                </div>
+                            </li>
+                            <li class="d-flex align-items-start gap-2">
+                                <i class="bi bi-check-circle-fill text-success mt-1"></i>
+                                <div>
+                                    <span class="fw-bold text-dark">Catatan Pelanggaran Siswa</span>
+                                    <div class="text-muted">Notifikasi langsung ke Orang Tua saat ada catatan pelanggaran disiplin dan akumulasi poin.</div>
+                                </div>
+                            </li>
+                            <li class="d-flex align-items-start gap-2">
+                                <i class="bi bi-check-circle-fill text-success mt-1"></i>
+                                <div>
+                                    <span class="fw-bold text-dark">Apresiasi & Poin Reward</span>
+                                    <div class="text-muted">Apresiasi positif prestasi siswa yang diteruskan ke orang tua.</div>
+                                </div>
+                            </li>
+                            <li class="d-flex align-items-start gap-2">
+                                <i class="bi bi-check-circle-fill text-success mt-1"></i>
+                                <div>
+                                    <span class="fw-bold text-dark">Portal Kuis Umum & Eksternal</span>
+                                    <div class="text-muted">Kirim kredensial nomor peserta & kata sandi ke peserta umum luar sekolah.</div>
+                                </div>
+                            </li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Baris Kedua: Riwayat Pengiriman Pesan WhatsApp (Outbox History) -->
+        <div class="row mt-4">
+            <div class="col-12">
+                <div class="erp-section-card">
+                    <div class="erp-section-header flex-wrap gap-2">
+                        <div>
+                            <h5 class="fw-bold text-dark mb-0"><i class="bi bi-clock-history me-2 text-primary"></i> Riwayat Pengiriman WhatsApp (Outbox Log)</h5>
+                            <small class="text-muted">Daftar pesan notifikasi yang dikirimkan oleh sistem SASTI ke siswa dan orang tua.</small>
+                        </div>
+                        <div class="d-flex align-items-center gap-2 flex-wrap">
+                            <span class="badge bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25 px-3 py-2 rounded-pill">
+                                Total: <b><?= number_format($wa_total_all ?? 0) ?></b>
+                            </span>
+                            <span class="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25 px-3 py-2 rounded-pill">
+                                Sukses: <b><?= number_format($wa_total_sukses ?? 0) ?></b>
+                            </span>
+                            <?php if (($wa_total_gagal ?? 0) > 0): ?>
+                            <span class="badge bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25 px-3 py-2 rounded-pill">
+                                Gagal: <b><?= number_format($wa_total_gagal ?? 0) ?></b>
+                            </span>
+                            <?php endif; ?>
+                            <a href="https://md.fonnte.com" target="_blank" class="btn btn-outline-secondary btn-sm rounded-pill px-3" title="Lihat Outbox Cloud di Dashboard Fonnte">
+                                <i class="bi bi-box-arrow-up-right me-1"></i> Fonnte Cloud
+                            </a>
+                            <?php if (!empty($wa_history)): ?>
+                            <button class="btn btn-outline-danger btn-sm rounded-pill px-3 btn-delete-action" data-url="<?= base_url('pengaturan/clear_wa_history') ?>" title="Bersihkan Seluruh Riwayat Lokal">
+                                <i class="bi bi-trash3 me-1"></i> Bersihkan Log
+                            </button>
+                            <?php endif; ?>
+                        </div>
+                    </div>
+
+                    <!-- Filter & Search -->
+                    <div class="p-3 bg-light border-bottom d-flex flex-column flex-md-row gap-3 justify-content-between align-items-center">
+                        <div class="input-group" style="max-width: 380px;">
+                            <span class="input-group-text bg-white border-end-0"><i class="bi bi-search text-muted"></i></span>
+                            <input type="text" class="form-control border-start-0 ps-0" id="searchWaLogInput" placeholder="Cari nomor tujuan, pesan, atau modul...">
+                        </div>
+                        <div class="d-flex align-items-center gap-2">
+                            <span class="text-muted small">Menampilkan maksimal 100 riwayat terbaru yang tercatat di sistem.</span>
+                        </div>
+                    </div>
+
+                    <div class="card-body p-0">
+                        <div class="table-responsive">
+                            <table class="table table-hover align-middle mb-0" id="tableWaHistory">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th width="5%" class="text-center">No</th>
+                                        <th width="16%">Waktu Kirim</th>
+                                        <th width="15%">Modul</th>
+                                        <th width="16%">Nomor Tujuan</th>
+                                        <th width="30%">Cuplikan Pesan</th>
+                                        <th width="10%" class="text-center">Status</th>
+                                        <th width="8%" class="text-center">Aksi</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <?php if (empty($wa_history)): ?>
+                                        <tr>
+                                            <td colspan="7" class="text-center py-5 text-muted">
+                                                <i class="bi bi-chat-left-dots fs-1 d-block mb-2 text-secondary opacity-50"></i>
+                                                <b>Belum ada riwayat pengiriman WhatsApp tercatat.</b>
+                                                <p class="small mb-0 mt-1">Pesan yang dikirim melalui uji coba atau modul sekolah (Piket, Pelanggaran, Reward) akan otomatis tercatat di sini.</p>
+                                            </td>
+                                        </tr>
+                                    <?php else: ?>
+                                        <?php $no = 1; foreach ($wa_history as $row): ?>
+                                            <tr class="wa-log-row">
+                                                <td class="text-center text-muted fw-bold"><?= $no++ ?></td>
+                                                <td>
+                                                    <span class="fw-semibold text-dark d-block">
+                                                        <?= date('d M Y', strtotime($row->created_at)) ?>
+                                                    </span>
+                                                    <small class="text-muted"><i class="bi bi-clock me-1"></i><?= date('H:i:s', strtotime($row->created_at)) ?> WIB</small>
+                                                </td>
+                                                <td>
+                                                    <span class="badge bg-light text-dark border">
+                                                        <?= html_escape($row->modul ?: 'Umum') ?>
+                                                    </span>
+                                                    <small class="text-muted d-block mt-1">Oleh: <?= html_escape($row->sent_by ?: 'Sistem') ?></small>
+                                                </td>
+                                                <td>
+                                                    <?php 
+                                                        $wa_clean = preg_replace('/[^0-9]/', '', $row->target);
+                                                        if (substr($wa_clean, 0, 1) === '0') $wa_clean = '62' . substr($wa_clean, 1);
+                                                    ?>
+                                                    <a href="https://wa.me/<?= $wa_clean ?>" target="_blank" class="fw-bold text-success text-decoration-none">
+                                                        <i class="bi bi-whatsapp me-1"></i><?= html_escape($row->target) ?>
+                                                    </a>
+                                                </td>
+                                                <td>
+                                                    <div class="text-truncate text-dark small" style="max-width: 320px;" title="<?= html_escape($row->pesan) ?>">
+                                                        <?= html_escape(mb_strimwidth($row->pesan, 0, 80, '...')) ?>
+                                                    </div>
+                                                </td>
+                                                <td class="text-center">
+                                                    <?php if ($row->status === 'sukses'): ?>
+                                                        <span class="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25 rounded-pill px-3 py-1">
+                                                            <i class="bi bi-check-circle-fill me-1"></i> Sukses
+                                                        </span>
+                                                    <?php elseif ($row->status === 'dilewati'): ?>
+                                                        <span class="badge bg-secondary bg-opacity-10 text-secondary border border-secondary border-opacity-25 rounded-pill px-3 py-1">
+                                                            <i class="bi bi-pause-circle-fill me-1"></i> Dilewati
+                                                        </span>
+                                                    <?php else: ?>
+                                                        <span class="badge bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25 rounded-pill px-3 py-1">
+                                                            <i class="bi bi-x-circle-fill me-1"></i> Gagal
+                                                        </span>
+                                                    <?php endif; ?>
+                                                </td>
+                                                <td class="text-center">
+                                                    <button type="button" class="btn btn-sm btn-light text-primary rounded-circle shadow-sm btn-view-wa" 
+                                                            data-target="<?= html_escape($row->target) ?>"
+                                                            data-modul="<?= html_escape($row->modul) ?>"
+                                                            data-waktu="<?= date('d M Y H:i:s', strtotime($row->created_at)) ?>"
+                                                            data-status="<?= html_escape($row->status) ?>"
+                                                            data-by="<?= html_escape($row->sent_by) ?>"
+                                                            data-pesan="<?= html_escape($row->pesan) ?>"
+                                                            data-response="<?= html_escape($row->response_api) ?>"
+                                                            title="Lihat Detail Pesan">
+                                                        <i class="bi bi-eye"></i>
+                                                    </button>
+                                                    <button class="btn btn-sm btn-light text-danger rounded-circle shadow-sm ms-1 btn-delete-action" 
+                                                            data-url="<?= base_url('pengaturan/hapus_wa_history/'.$row->id) ?>" 
+                                                            title="Hapus Catatan Ini">
+                                                        <i class="bi bi-trash"></i>
+                                                    </button>
+                                                </td>
+                                            </tr>
+                                        <?php endforeach; ?>
+                                    <?php endif; ?>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
 </div>
 
 <!-- ========================================================================= -->
 <!-- MODAL-MODAL TAMBAH & EDIT -->
 <!-- ========================================================================= -->
+
+<!-- Modal Detail Pesan WhatsApp -->
+<div class="modal fade" id="modalDetailWA" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content border-0 shadow-lg rounded-4">
+            <div class="modal-header border-bottom-0 pb-0">
+                <h5 class="modal-title fw-bold text-dark"><i class="bi bi-whatsapp me-2 text-success"></i> Detail Pesan WhatsApp</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body p-4">
+                <div class="row g-3 mb-3 p-3 bg-light rounded-3 border">
+                    <div class="col-sm-6">
+                        <small class="text-muted d-block">Nomor Tujuan</small>
+                        <span class="fw-bold text-dark" id="modalWaTarget">-</span>
+                    </div>
+                    <div class="col-sm-6">
+                        <small class="text-muted d-block">Modul / Pengirim</small>
+                        <span class="fw-bold text-dark" id="modalWaModul">-</span>
+                    </div>
+                    <div class="col-sm-6">
+                        <small class="text-muted d-block">Waktu Pengiriman</small>
+                        <span class="fw-bold text-dark" id="modalWaWaktu">-</span>
+                    </div>
+                    <div class="col-sm-6">
+                        <small class="text-muted d-block">Status Pengiriman</small>
+                        <span id="modalWaStatus">-</span>
+                    </div>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label small fw-bold text-dark">Isi Pesan WhatsApp</label>
+                    <div class="p-3 rounded-3 border bg-white font-monospace small" id="modalWaPesan" style="white-space: pre-wrap; line-height: 1.6; max-height: 250px; overflow-y: auto;">
+                    </div>
+                </div>
+
+                <div>
+                    <label class="form-label small fw-bold text-dark">Respon Gateway Fonnte</label>
+                    <div class="p-2 rounded-3 border bg-light text-muted font-monospace small" id="modalWaResponse" style="max-height: 100px; overflow-y: auto; word-break: break-all;">
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer border-top-0 pt-0">
+                <button type="button" class="btn btn-secondary rounded-pill px-4" data-bs-dismiss="modal">Tutup</button>
+            </div>
+        </div>
+    </div>
+</div>
 
 <!-- Modal Tambah Role / Hak Akses Baru -->
 <div class="modal fade" id="modalTambahHakAkses" tabindex="-1" aria-hidden="true">
@@ -1277,6 +1648,44 @@ $system_info = isset($system_info) ? $system_info : [];
     </div>
 </div>
 
+<?php
+$render_user_access_picker = function ($selected_csv, $prefix) {
+    $selected_ids = array_values(array_unique(array_filter(array_map('intval', explode(',', (string) $selected_csv)), function ($id) {
+        return $id > 0;
+    })));
+    $count_selected = count($selected_ids);
+    ?>
+    <div class="mb-3">
+        <div class="d-flex justify-content-between align-items-center mb-1">
+            <label class="form-label mb-0">
+                Hak Akses Perorangan (Akun)
+                <span class="badge <?= $count_selected > 0 ? 'bg-info bg-opacity-10 text-info border border-info border-opacity-25' : 'bg-secondary bg-opacity-10 text-secondary border' ?> ms-1 user-picker-count"><?= $count_selected ?> dipilih</span>
+            </label>
+            <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none text-danger user-picker-clear <?= $count_selected === 0 ? 'd-none' : '' ?>" style="font-size: 0.78rem;">
+                Reset Pilihan
+            </button>
+        </div>
+        <div class="user-access-picker border rounded-3 bg-light p-2"
+             data-prefix="<?= html_escape($prefix) ?>"
+             data-selected-users="<?= html_escape(implode(',', $selected_ids)) ?>">
+            <div class="user-selected-chips d-flex flex-wrap gap-1 mb-2 <?= $count_selected === 0 ? 'd-none' : '' ?>"></div>
+            <div class="input-group input-group-sm mb-2">
+                <span class="input-group-text bg-white border-end-0"><i class="bi bi-search text-muted"></i></span>
+                <input type="text" class="form-control border-start-0 ps-0 user-picker-search" placeholder="Cari nama, username/NIP, atau level akun...">
+            </div>
+            <div class="user-picker-list bg-white border rounded-2 p-2" style="max-height: 155px; overflow-y: auto;">
+                <?php foreach ($selected_ids as $uid): ?>
+                    <input type="hidden" class="user-picker-fallback" name="akses_users[]" value="<?= (int) $uid ?>">
+                <?php endforeach; ?>
+                <div class="text-muted small py-2 text-center">Membuka daftar akun...</div>
+            </div>
+        </div>
+        <small class="text-muted d-block mt-1" style="font-size: 0.75rem;">Pilih akun tertentu untuk memberikan akses khusus secara perorangan meskipun role utamanya tidak dicentang.</small>
+    </div>
+    <?php
+};
+?>
+
 <!-- Modal Tambah Menu Utama -->
 <div class="modal fade" id="modalTambahMenu" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
@@ -1304,7 +1713,7 @@ $system_info = isset($system_info) ? $system_info : [];
                         <input type="text" class="form-control" name="url" required value="#">
                     </div>
                     <div class="mb-3">
-                        <label class="form-label d-block">Hak Akses Role <span class="text-danger">*</span></label>
+                        <label class="form-label d-block">Hak Akses Role <small class="text-muted fw-normal">(Opsional jika pilih perorangan)</small></label>
                         <div class="d-flex flex-wrap gap-2 p-2 border rounded-3 bg-light" style="max-height: 140px; overflow-y: auto;">
                             <?php foreach($available_roles as $role): ?>
                                 <div class="form-check form-check-inline m-0">
@@ -1315,6 +1724,7 @@ $system_info = isset($system_info) ? $system_info : [];
                             <?php endforeach; ?>
                         </div>
                     </div>
+                    <?php $render_user_access_picker('', 'menu_new'); ?>
                     <div class="row">
                         <div class="col-md-6 mb-3">
                             <label class="form-label">Urutan</label>
@@ -1370,7 +1780,7 @@ $system_info = isset($system_info) ? $system_info : [];
                         <small class="text-muted">Ketik <code>divider</code> jika ingin membuat garis pemisah antar submenu.</small>
                     </div>
                     <div class="mb-3">
-                        <label class="form-label d-block">Hak Akses Role <span class="text-danger">*</span></label>
+                        <label class="form-label d-block">Hak Akses Role <small class="text-muted fw-normal">(Opsional jika pilih perorangan)</small></label>
                         <div class="d-flex flex-wrap gap-2 p-2 border rounded-3 bg-light" style="max-height: 140px; overflow-y: auto;">
                             <?php foreach($available_roles as $role): ?>
                                 <div class="form-check form-check-inline m-0">
@@ -1381,6 +1791,7 @@ $system_info = isset($system_info) ? $system_info : [];
                             <?php endforeach; ?>
                         </div>
                     </div>
+                    <?php $render_user_access_picker('', 'sub_new'); ?>
                     <div class="row">
                         <div class="col-md-6 mb-3">
                             <label class="form-label">Urutan</label>
@@ -1431,7 +1842,7 @@ $system_info = isset($system_info) ? $system_info : [];
                         <input type="text" class="form-control" name="url" required value="<?= html_escape($m->url) ?>">
                     </div>
                     <div class="mb-3">
-                        <label class="form-label d-block">Hak Akses Role <span class="text-danger">*</span></label>
+                        <label class="form-label d-block">Hak Akses Role <small class="text-muted fw-normal">(Opsional jika pilih perorangan)</small></label>
                         <div class="d-flex flex-wrap gap-2 p-2 border rounded-3 bg-light" style="max-height: 140px; overflow-y: auto;">
                             <?php 
                             $curr_roles = array_map('trim', explode(',', $m->akses_role));
@@ -1445,6 +1856,7 @@ $system_info = isset($system_info) ? $system_info : [];
                             <?php endforeach; ?>
                         </div>
                     </div>
+                    <?php $render_user_access_picker($m->akses_users ?? '', 'menu_m_' . $m->id); ?>
                     <div class="row">
                         <div class="col-md-6 mb-3">
                             <label class="form-label">Urutan</label>
@@ -1500,7 +1912,7 @@ $system_info = isset($system_info) ? $system_info : [];
                         <input type="text" class="form-control" name="url" required value="<?= html_escape($s->url) ?>">
                     </div>
                     <div class="mb-3">
-                        <label class="form-label d-block">Hak Akses Role <span class="text-danger">*</span></label>
+                        <label class="form-label d-block">Hak Akses Role <small class="text-muted fw-normal">(Opsional jika pilih perorangan)</small></label>
                         <div class="d-flex flex-wrap gap-2 p-2 border rounded-3 bg-light" style="max-height: 140px; overflow-y: auto;">
                             <?php 
                             $curr_sub_roles = array_map('trim', explode(',', $s->akses_role));
@@ -1514,6 +1926,7 @@ $system_info = isset($system_info) ? $system_info : [];
                             <?php endforeach; ?>
                         </div>
                     </div>
+                    <?php $render_user_access_picker($s->akses_users ?? '', 'sub_s_' . $s->id); ?>
                     <div class="row">
                         <div class="col-md-6 mb-3">
                             <label class="form-label">Urutan</label>
@@ -1575,7 +1988,7 @@ document.addEventListener('DOMContentLoaded', function() {
     // Check URL query param or hash on load
     const urlParams = new URLSearchParams(window.location.search);
     const tabParam = urlParams.get('tab');
-    if (tabParam && ['sekolah', 'role', 'menu', 'halaman'].includes(tabParam)) {
+    if (tabParam && ['sekolah', 'role', 'menu', 'halaman', 'wa'].includes(tabParam)) {
         switchTab(tabParam);
     }
 
@@ -1672,5 +2085,317 @@ document.addEventListener('DOMContentLoaded', function() {
             });
         });
     }
+
+    // Toggle WA Token Visibility
+    const btnToggleToken = document.getElementById('btnToggleToken');
+    const inputWaToken = document.getElementById('input_wa_token');
+    const iconToggleToken = document.getElementById('iconToggleToken');
+    if (btnToggleToken && inputWaToken) {
+        btnToggleToken.addEventListener('click', function() {
+            if (inputWaToken.type === 'password') {
+                inputWaToken.type = 'text';
+                iconToggleToken.className = 'bi bi-eye-slash-fill';
+            } else {
+                inputWaToken.type = 'password';
+                iconToggleToken.className = 'bi bi-eye-fill';
+            }
+        });
+    }
+
+    // Live Test Send WA
+    const btnTestSendWA = document.getElementById('btnTestSendWA');
+    const testTargetNo = document.getElementById('test_target_no');
+    const testResultBox = document.getElementById('testResultBox');
+    if (btnTestSendWA && testTargetNo) {
+        btnTestSendWA.addEventListener('click', function() {
+            const target = testTargetNo.value.trim();
+            const token = inputWaToken ? inputWaToken.value.trim() : '';
+
+            if (!target) {
+                if (typeof Swal !== 'undefined') {
+                    Swal.fire({
+                        icon: 'warning',
+                        title: 'Nomor Belum Diisi',
+                        text: 'Silakan masukkan nomor WhatsApp tujuan uji coba.'
+                    });
+                } else {
+                    alert('Silakan masukkan nomor WhatsApp tujuan uji coba.');
+                }
+                testTargetNo.focus();
+                return;
+            }
+
+            // Set loading state
+            btnTestSendWA.disabled = true;
+            const originalHtml = btnTestSendWA.innerHTML;
+            btnTestSendWA.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span> Mengirim ke Fonnte...';
+            
+            if (testResultBox) {
+                testResultBox.className = 'mt-3 alert alert-info';
+                testResultBox.innerHTML = '<i class="bi bi-hourglass-split me-1"></i> Sedang menghubungi gateway Fonnte...';
+            }
+
+            fetch('<?= base_url('pengaturan/test_send_wa') ?>', {
+                method: 'POST',
+                headers: { 
+                    'Content-Type': 'application/x-www-form-urlencoded',
+                    'X-Requested-With': 'XMLHttpRequest'
+                },
+                body: new URLSearchParams({
+                    'target_no': target,
+                    'wa_token': token
+                })
+            })
+            .then(r => r.json())
+            .then(res => {
+                btnTestSendWA.disabled = false;
+                btnTestSendWA.innerHTML = originalHtml;
+
+                const isSuccess = (res && (res.status === true || res.status === 'true'));
+                const detailMsg = res.detail || res.message || res.reason || JSON.stringify(res);
+
+                if (testResultBox) {
+                    testResultBox.className = isSuccess ? 'mt-3 alert alert-success' : 'mt-3 alert alert-danger';
+                    testResultBox.innerHTML = isSuccess 
+                        ? '<strong><i class="bi bi-check-circle-fill me-1"></i> Berhasil Terkirim!</strong><br><small>' + detailMsg + '</small>'
+                        : '<strong><i class="bi bi-x-circle-fill me-1"></i> Gagal Kirim:</strong><br><small>' + detailMsg + '</small>';
+                }
+
+                if (typeof Swal !== 'undefined') {
+                    Swal.fire({
+                        icon: isSuccess ? 'success' : 'error',
+                        title: isSuccess ? 'Pesan Terkirim!' : 'Pengiriman Gagal',
+                        html: isSuccess 
+                            ? 'Pesan uji coba berhasil diteruskan ke WhatsApp <b>' + target + '</b>.<br><small class="text-muted">' + detailMsg + '</small>'
+                            : 'Gagal mengirim pesan: <br><span class="text-danger">' + detailMsg + '</span><br><small class="text-muted">Pastikan token Fonnte aktif dan nomor WA terhubung.</small>'
+                    });
+                }
+            })
+            .catch(err => {
+                btnTestSendWA.disabled = false;
+                btnTestSendWA.innerHTML = originalHtml;
+
+                if (testResultBox) {
+                    testResultBox.className = 'mt-3 alert alert-danger';
+                    testResultBox.innerHTML = '<strong><i class="bi bi-exclamation-triangle-fill me-1"></i> Terjadi Kesalahan Jaringan:</strong><br><small>' + err + '</small>';
+                }
+
+                if (typeof Swal !== 'undefined') {
+                    Swal.fire({
+                        icon: 'error',
+                        title: 'Error Koneksi',
+                        text: 'Terjadi kesalahan saat menghubungi server: ' + err
+                    });
+                }
+            });
+        });
+    }
+
+    // Search WA History Log
+    const searchWaInput = document.getElementById('searchWaLogInput');
+    if (searchWaInput) {
+        searchWaInput.addEventListener('input', function() {
+            const query = this.value.toLowerCase();
+            const rows = document.querySelectorAll('#tableWaHistory tbody tr.wa-log-row');
+            
+            rows.forEach(row => {
+                const text = row.innerText.toLowerCase();
+                if (text.includes(query)) {
+                    row.style.display = '';
+                } else {
+                    row.style.display = 'none';
+                }
+            });
+        });
+    }
+
+    // View WA Detail Modal
+    document.querySelectorAll('.btn-view-wa').forEach(btn => {
+        btn.addEventListener('click', function() {
+            const target = this.getAttribute('data-target') || '-';
+            const modul = this.getAttribute('data-modul') || '-';
+            const waktu = this.getAttribute('data-waktu') || '-';
+            const status = this.getAttribute('data-status') || '-';
+            const by = this.getAttribute('data-by') || '-';
+            const pesan = this.getAttribute('data-pesan') || '';
+            const response = this.getAttribute('data-response') || '-';
+
+            document.getElementById('modalWaTarget').innerText = target;
+            document.getElementById('modalWaModul').innerText = modul + ' (Oleh: ' + by + ')';
+            document.getElementById('modalWaWaktu').innerText = waktu + ' WIB';
+            
+            let statusBadge = '<span class="badge bg-secondary">Unknown</span>';
+            if (status === 'sukses') {
+                statusBadge = '<span class="badge bg-success rounded-pill px-3 py-1"><i class="bi bi-check-circle-fill me-1"></i> Sukses</span>';
+            } else if (status === 'dilewati') {
+                statusBadge = '<span class="badge bg-secondary rounded-pill px-3 py-1"><i class="bi bi-pause-circle-fill me-1"></i> Dilewati</span>';
+            } else {
+                statusBadge = '<span class="badge bg-danger rounded-pill px-3 py-1"><i class="bi bi-x-circle-fill me-1"></i> Gagal</span>';
+            }
+            document.getElementById('modalWaStatus').innerHTML = statusBadge;
+            document.getElementById('modalWaPesan').innerText = pesan;
+            document.getElementById('modalWaResponse').innerText = response;
+
+            const modal = new bootstrap.Modal(document.getElementById('modalDetailWA'));
+            modal.show();
+        });
+    });
+
+    // Per-Account Menu Access Picker
+    const MENU_USER_OPTIONS = <?= json_encode(array_map(function($u) {
+        return [
+            'id'       => (int) $u->id,
+            'username' => (string) $u->username,
+            'name'     => (string) $u->display_name,
+            'level'    => (string) $u->level
+        ];
+    }, $akun_list ?? []), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
+
+    const MENU_USER_BY_ID = new Map(MENU_USER_OPTIONS.map(u => [u.id, u]));
+
+    function initUserAccessPicker(picker) {
+        if (!picker || picker.dataset.pickerReady === '1') return;
+        picker.dataset.pickerReady = '1';
+
+        const listEl   = picker.querySelector('.user-picker-list');
+        const searchEl = picker.querySelector('.user-picker-search');
+        const chipsEl  = picker.querySelector('.user-selected-chips');
+        const wrapEl   = picker.closest('.mb-3');
+        const countEl  = wrapEl ? wrapEl.querySelector('.user-picker-count') : null;
+        const clearBtn = wrapEl ? wrapEl.querySelector('.user-picker-clear') : null;
+        const prefix   = picker.getAttribute('data-prefix') || 'uap';
+
+        const initialSelected = new Set(
+            (picker.getAttribute('data-selected-users') || '')
+                .split(',')
+                .map(v => parseInt(v.trim(), 10))
+                .filter(v => !isNaN(v) && v > 0)
+        );
+
+        listEl.innerHTML = '';
+
+        if (MENU_USER_OPTIONS.length === 0) {
+            const emptyMsg = document.createElement('div');
+            emptyMsg.className = 'text-muted small py-2 text-center';
+            emptyMsg.textContent = 'Tidak ada akun pengguna yang tersedia.';
+            listEl.appendChild(emptyMsg);
+            return;
+        }
+
+        const frag = document.createDocumentFragment();
+        MENU_USER_OPTIONS.forEach(user => {
+            const row = document.createElement('div');
+            row.className = 'form-check py-1 border-bottom border-light user-picker-item m-0';
+            row.setAttribute('data-search', (user.name + ' ' + user.username + ' ' + user.level).toLowerCase());
+
+            const cb = document.createElement('input');
+            cb.type = 'checkbox';
+            cb.className = 'form-check-input user-picker-checkbox ms-0 me-2';
+            cb.name = 'akses_users[]';
+            cb.value = String(user.id);
+            cb.id = prefix + '_u_' + user.id;
+            cb.checked = initialSelected.has(user.id);
+
+            const lbl = document.createElement('label');
+            lbl.className = 'form-check-label d-flex justify-content-between align-items-center w-100 small cursor-pointer';
+            lbl.setAttribute('for', cb.id);
+
+            const nameSpan = document.createElement('span');
+            nameSpan.className = 'fw-medium text-dark text-truncate pe-2';
+            nameSpan.textContent = user.name;
+
+            const metaSpan = document.createElement('span');
+            metaSpan.className = 'text-muted flex-shrink-0';
+            metaSpan.style.fontSize = '0.72rem';
+            metaSpan.textContent = '@' + user.username + ' • ' + user.level;
+
+            lbl.appendChild(nameSpan);
+            lbl.appendChild(metaSpan);
+            row.appendChild(cb);
+            row.appendChild(lbl);
+            frag.appendChild(row);
+        });
+        listEl.appendChild(frag);
+
+        function syncPickerUI() {
+            const checkedBoxes = Array.from(listEl.querySelectorAll('.user-picker-checkbox:checked'));
+            const selectedIds = checkedBoxes.map(cb => parseInt(cb.value, 10));
+
+            if (countEl) {
+                countEl.textContent = selectedIds.length + ' dipilih';
+                countEl.className = selectedIds.length > 0
+                    ? 'badge bg-info bg-opacity-10 text-info border border-info border-opacity-25 ms-1 user-picker-count'
+                    : 'badge bg-secondary bg-opacity-10 text-secondary border ms-1 user-picker-count';
+            }
+
+            if (clearBtn) {
+                clearBtn.classList.toggle('d-none', selectedIds.length === 0);
+            }
+
+            if (chipsEl) {
+                chipsEl.innerHTML = '';
+                chipsEl.classList.toggle('d-none', selectedIds.length === 0);
+                selectedIds.forEach(uid => {
+                    const user = MENU_USER_BY_ID.get(uid);
+                    const chip = document.createElement('span');
+                    chip.className = 'badge bg-info bg-opacity-10 text-info border border-info border-opacity-25 d-inline-flex align-items-center gap-1 py-1 px-2';
+
+                    const txt = document.createElement('span');
+                    txt.textContent = user ? user.name : ('Akun #' + uid);
+
+                    const rmBtn = document.createElement('button');
+                    rmBtn.type = 'button';
+                    rmBtn.className = 'btn-close';
+                    rmBtn.style.fontSize = '0.52rem';
+                    rmBtn.setAttribute('aria-label', 'Hapus');
+                    rmBtn.addEventListener('click', function() {
+                        const targetCb = listEl.querySelector('.user-picker-checkbox[value="' + uid + '"]');
+                        if (targetCb) {
+                            targetCb.checked = false;
+                            syncPickerUI();
+                        }
+                    });
+
+                    chip.appendChild(txt);
+                    chip.appendChild(rmBtn);
+                    chipsEl.appendChild(chip);
+                });
+            }
+        }
+
+        listEl.addEventListener('change', function(e) {
+            if (e.target && e.target.classList.contains('user-picker-checkbox')) {
+                syncPickerUI();
+            }
+        });
+
+        if (searchEl) {
+            searchEl.addEventListener('input', function() {
+                const q = this.value.trim().toLowerCase();
+                listEl.querySelectorAll('.user-picker-item').forEach(item => {
+                    const hay = item.getAttribute('data-search') || '';
+                    item.classList.toggle('d-none', q !== '' && !hay.includes(q));
+                });
+            });
+        }
+
+        if (clearBtn) {
+            clearBtn.addEventListener('click', function() {
+                listEl.querySelectorAll('.user-picker-checkbox:checked').forEach(cb => {
+                    cb.checked = false;
+                });
+                syncPickerUI();
+            });
+        }
+
+        syncPickerUI();
+    }
+
+    document.querySelectorAll('.modal').forEach(modalEl => {
+        if (!modalEl.querySelector('.user-access-picker')) return;
+        modalEl.addEventListener('show.bs.modal', function() {
+            this.querySelectorAll('.user-access-picker').forEach(initUserAccessPicker);
+        });
+    });
 });
 </script>

@@ -147,7 +147,7 @@ class Reward extends CI_Controller {
                     $pesan .= "Hormat kami,\nSekolah SMAN 4 Tasikmalaya";
                     
                     // Fire and forget WA message
-                    send_wa($siswa->no_hp_ortu, $pesan);
+                    send_wa($siswa->no_hp_ortu, $pesan, null, 'Poin Reward');
                 }
             }
         }

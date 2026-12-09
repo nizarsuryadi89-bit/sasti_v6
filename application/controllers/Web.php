@@ -132,96 +132,10 @@ class Web extends CI_Controller
         $data = $this->_common_data($berita->judul);
         $data['berita'] = $berita;
         $data['related_posts'] = $this->Web_model->get_berita(3, $berita->kategori);
-        $data['komentar_list'] = $this->Web_model->get_komentar_approved_by_berita($berita->id);
-        $data['total_komentar'] = count($data['komentar_list']);
 
         $this->load->view('web/layout/header', $data);
         $this->load->view('web/berita_detail', $data);
         $this->load->view('web/layout/footer', $data);
-    }
-
-    public function kirim_komentar()
-    {
-        if ($this->input->method() !== 'post') {
-            redirect('web/berita');
-        }
-
-        $berita_id = (int)$this->input->post('berita_id');
-        $slug = $this->input->post('slug', TRUE);
-        $redirect_url = !empty($slug) ? 'web/berita_detail/' . $slug . '#komentar-section' : 'web/berita';
-
-        // Honeypot spam bot check
-        $honeypot = $this->input->post('website_url');
-        if (!empty($honeypot)) {
-            redirect($redirect_url);
-            return;
-        }
-
-        $nama = trim($this->input->post('nama', TRUE));
-        $email = trim($this->input->post('email', TRUE));
-        $isi = trim($this->input->post('isi'));
-
-        if (empty($nama) || empty($email) || empty($isi)) {
-            $this->session->set_flashdata('comment_error', 'Nama, email, dan isi komentar wajib diisi.');
-            redirect($redirect_url);
-            return;
-        }
-
-        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-            $this->session->set_flashdata('comment_error', 'Format alamat email tidak valid.');
-            redirect($redirect_url);
-            return;
-        }
-
-        if (strlen($nama) < 3 || strlen($nama) > 100) {
-            $this->session->set_flashdata('comment_error', 'Nama lengkap harus antara 3 sampai 100 karakter.');
-            redirect($redirect_url);
-            return;
-        }
-
-        if (strlen($isi) < 5 || strlen($isi) > 2000) {
-            $this->session->set_flashdata('comment_error', 'Isi komentar harus antara 5 sampai 2000 karakter.');
-            redirect($redirect_url);
-            return;
-        }
-
-        // Pastikan berita ada
-        $berita = $this->Web_model->get_berita_by_id($berita_id);
-        if (!$berita) {
-            $this->session->set_flashdata('comment_error', 'Berita tidak ditemukan.');
-            redirect('web/berita');
-            return;
-        }
-
-        // Rate Limiting per IP (maksimal 5 komentar per 10 menit)
-        $ip = $this->input->ip_address();
-        $ten_mins_ago = date('Y-m-d H:i:s', strtotime('-10 minutes'));
-        $recent_count = $this->db->where('ip_address', $ip)
-                                 ->where('created_at >=', $ten_mins_ago)
-                                 ->count_all_results('tbl_web_berita_komentar');
-        if ($recent_count >= 5) {
-            $this->session->set_flashdata('comment_error', 'Anda telah mengirimkan terlalu banyak komentar dalam waktu singkat. Mohon tunggu beberapa saat sebelum mengirim komentar kembali.');
-            redirect($redirect_url);
-            return;
-        }
-
-        $data_komentar = [
-            'berita_id' => $berita_id,
-            'parent_id' => !empty($this->input->post('parent_id')) ? (int)$this->input->post('parent_id') : null,
-            'nama' => htmlspecialchars($nama, ENT_QUOTES, 'UTF-8'),
-            'email' => htmlspecialchars($email, ENT_QUOTES, 'UTF-8'),
-            'isi' => strip_tags($isi),
-            'ip_address' => $ip,
-            'user_agent' => substr((string)$this->input->user_agent(), 0, 255)
-        ];
-
-        if ($this->Web_model->insert_komentar($data_komentar)) {
-            $this->session->set_flashdata('comment_success', 'Terima kasih! Komentar Anda berhasil dikirim dan akan ditampilkan setelah disetujui (approve) oleh Admin.');
-        } else {
-            $this->session->set_flashdata('comment_error', 'Gagal mengirim komentar. Silakan coba kembali.');
-        }
-
-        redirect($redirect_url);
     }
 
     public function agenda()
@@ -422,35 +336,6 @@ class Web extends CI_Controller
         $this->load->view('web/layout/header', $data);
         $this->load->view('web/pengumuman_detail', $data);
         $this->load->view('web/layout/footer', $data);
-    }
-
-    public function download_apk()
-    {
-        $this->load->helper('download');
-
-        $candidates = [
-            FCPATH . 'downloads/sasti-v1.2.apk',
-            FCPATH . 'downloads/sasti.apk',
-            FCPATH . 'downloads/SASTI_v1.2.apk',
-            FCPATH . 'mobile_flutter/build/app/outputs/flutter-apk/app-release.apk'
-        ];
-
-        foreach ($candidates as $file) {
-            if (file_exists($file) && filesize($file) > 1000000) {
-                force_download('sasti-v1.2.apk', file_get_contents($file));
-                return;
-            }
-        }
-
-        $apk_files = glob(FCPATH . 'downloads/*.apk');
-        if (!empty($apk_files)) {
-            $latest = end($apk_files);
-            force_download(basename($latest), file_get_contents($latest));
-            return;
-        }
-
-        $this->session->set_flashdata('error', 'File APK SASTI v1.2 sedang disiapkan.');
-        redirect('web');
     }
 
     // ==========================================

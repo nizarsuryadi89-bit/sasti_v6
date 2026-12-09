@@ -102,9 +102,15 @@
 
     .outfit { font-family: 'Outfit', sans-serif; }
 
+    .tracer-chart-wrap {
+        position: relative;
+        height: 300px;
+    }
+
     @media (max-width: 768px) {
         .pengguna-body { padding: 1rem; }
         .premium-hero { padding: 1.25rem; border-radius: 20px; }
+        .tracer-chart-wrap { height: 260px; }
     }
 </style>
 
@@ -208,6 +214,95 @@
             </div>
         </div>
     </div>
+
+    <?php
+    $tracer = $tracer ?? [
+        'labels' => [
+            'kuliah' => 'Studi lanjut',
+            'kerja' => 'Bekerja',
+            'wirausaha' => 'Berwirausaha',
+            'mencari_kerja' => 'Mencari kerja',
+            'lainnya' => 'Lainnya',
+            'belum_diisi' => 'Belum terkonfirmasi'
+        ],
+        'counts' => [],
+        'total' => 0,
+        'year_labels' => [],
+        'year_data' => []
+    ];
+    $tracer_total = (int) ($tracer['total'] ?? 0);
+    $tracer_reported = $tracer_total - (int) ($tracer['counts']['belum_diisi'] ?? 0);
+    $tracer_rate = $tracer_total > 0 ? round(($tracer_reported / $tracer_total) * 100) : 0;
+    $tracer_statuses = [
+        'kuliah' => $tracer['labels']['kuliah'],
+        'kerja' => $tracer['labels']['kerja'],
+        'wirausaha' => $tracer['labels']['wirausaha'],
+        'mencari_kerja' => $tracer['labels']['mencari_kerja'],
+        'lainnya' => $tracer['labels']['lainnya'],
+        'belum_diisi' => $tracer['labels']['belum_diisi']
+    ];
+    $tracer_colors = [
+        'kuliah' => '#2563eb',
+        'kerja' => '#059669',
+        'wirausaha' => '#d97706',
+        'mencari_kerja' => '#7c3aed',
+        'lainnya' => '#64748b',
+        'belum_diisi' => '#cbd5e1'
+    ];
+    ?>
+    <section class="p-card p-3 p-md-4 mb-4" aria-labelledby="tracer-study-title">
+        <div class="d-flex flex-column flex-md-row justify-content-between gap-2 mb-3">
+            <div>
+                <h5 class="fw-bold outfit mb-1" id="tracer-study-title">
+                    <i class="bi bi-bar-chart-line-fill text-primary me-2"></i>Tracer Study Alumni
+                </h5>
+                <p class="text-muted small mb-0">Ringkasan status setelah lulus dan perbandingannya antar tahun kelulusan.</p>
+            </div>
+            <div class="text-md-end">
+                <span class="badge bg-primary bg-opacity-10 text-primary rounded-pill px-3 py-2">
+                    <?= number_format($tracer_reported) ?> dari <?= number_format($tracer_total) ?> status tercatat
+                </span>
+                <div class="small text-muted mt-1"><?= $tracer_rate ?>% kelengkapan data status</div>
+            </div>
+        </div>
+        <div class="alert alert-light border small text-muted mb-4" role="note">
+            Grafik menunjukkan status tracer yang tersimpan, bukan nilai atau penilaian akademik. Status “mencari kerja” tanpa detail dianggap belum terkonfirmasi karena nilai tersebut juga menjadi status awal sistem. Tahun pada grafik tren hanya memakai tahun lulus yang tercatat secara eksplisit; data tanpa tahun tidak ditampilkan di tren.
+        </div>
+        <div class="row g-4">
+            <div class="col-lg-5">
+                <div class="border rounded-4 p-3 h-100">
+                    <h6 class="fw-bold mb-3">Status alumni saat ini</h6>
+                    <div class="tracer-chart-wrap">
+                        <canvas id="tracerStatusChart" role="img" aria-label="Grafik distribusi status tracer alumni"></canvas>
+                    </div>
+                    <ul class="list-unstyled small mb-0 mt-3">
+                        <?php foreach ($tracer_statuses as $key => $meta): ?>
+                            <?php $count = (int) ($tracer['counts'][$key] ?? 0); ?>
+                            <li class="d-flex justify-content-between align-items-center py-1">
+                                <span><span class="d-inline-block rounded-circle me-2" style="width: 10px; height: 10px; background: <?= $tracer_colors[$key] ?>;"></span><?= $meta ?></span>
+                                <strong><?= number_format($count) ?><?= $tracer_total > 0 ? ' (' . round(($count / $tracer_total) * 100) . '%)' : '' ?></strong>
+                            </li>
+                        <?php endforeach; ?>
+                    </ul>
+                </div>
+            </div>
+            <div class="col-lg-7">
+                <div class="border rounded-4 p-3 h-100">
+                    <h6 class="fw-bold mb-1">Tren status per tahun lulus</h6>
+                    <p class="small text-muted mb-3">Jumlah alumni pada tiap status; gunakan legenda untuk menyembunyikan kategori.</p>
+                    <?php if (!empty($tracer['year_labels'])): ?>
+                        <div class="tracer-chart-wrap">
+                            <canvas id="tracerYearChart" role="img" aria-label="Grafik tren status tracer berdasarkan tahun kelulusan"></canvas>
+                        </div>
+                    <?php else: ?>
+                        <div class="d-flex align-items-center justify-content-center text-center text-muted small h-100 py-5">
+                            Belum ada data tahun lulus yang dapat ditampilkan pada grafik tren.
+                        </div>
+                    <?php endif; ?>
+                </div>
+            </div>
+        </div>
+    </section>
 
     <!-- Filter Section -->
     <div class="p-card mb-4 p-3 shadow-sm" style="border-left: 4px solid var(--p-primary);">
@@ -572,9 +667,86 @@
 
 <link rel="stylesheet" type="text/css" href="https://cdn.datatables.net/scroller/2.2.0/css/scroller.dataTables.min.css">
 <script type="text/javascript" src="https://cdn.datatables.net/scroller/2.2.0/js/dataTables.scroller.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 
 <script>
     $(document).ready(function () {
+        const tracerStatusLabels = <?= json_encode(array_values($tracer_statuses), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) ?>;
+        const tracerStatusKeys = <?= json_encode(array_keys($tracer_statuses), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) ?>;
+        const tracerColors = <?= json_encode(array_values($tracer_colors), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) ?>;
+        const tracerCounts = <?= json_encode(array_values(array_map(
+            static function ($key) use ($tracer) {
+                return (int) ($tracer['counts'][$key] ?? 0);
+            },
+            array_keys($tracer_statuses)
+        )), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) ?>;
+        const tracerYears = <?= json_encode($tracer['year_labels'], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) ?>;
+        const tracerYearData = <?= json_encode($tracer['year_data'], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) ?>;
+        const tracerStatusChart = document.getElementById('tracerStatusChart');
+
+        if (tracerStatusChart) {
+            new Chart(tracerStatusChart, {
+                type: 'doughnut',
+                data: {
+                    labels: tracerStatusLabels,
+                    datasets: [{
+                        data: tracerCounts,
+                        backgroundColor: tracerColors,
+                        borderColor: '#ffffff',
+                        borderWidth: 3
+                    }]
+                },
+                options: {
+                    maintainAspectRatio: false,
+                    cutout: '62%',
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            callbacks: {
+                                label: function (context) {
+                                    const total = context.dataset.data.reduce(function (sum, value) { return sum + value; }, 0);
+                                    const value = context.raw || 0;
+                                    const percent = total ? Math.round((value / total) * 100) : 0;
+                                    return context.label + ': ' + value.toLocaleString('id-ID') + ' alumni (' + percent + '%)';
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        const tracerYearChart = document.getElementById('tracerYearChart');
+        if (tracerYearChart) {
+            new Chart(tracerYearChart, {
+                type: 'bar',
+                data: {
+                    labels: tracerYears,
+                    datasets: tracerStatusKeys.map(function (key, index) {
+                        return {
+                            label: tracerStatusLabels[index],
+                            data: tracerYears.map(function (year) {
+                                return (tracerYearData[year] && tracerYearData[year][key]) || 0;
+                            }),
+                            backgroundColor: tracerColors[index],
+                            borderRadius: 4
+                        };
+                    })
+                },
+                options: {
+                    maintainAspectRatio: false,
+                    scales: {
+                        x: { stacked: true, title: { display: true, text: 'Tahun lulus' } },
+                        y: { stacked: true, beginAtZero: true, ticks: { precision: 0 }, title: { display: true, text: 'Jumlah alumni' } }
+                    },
+                    plugins: {
+                        legend: { position: 'bottom', labels: { usePointStyle: true, boxWidth: 8 } },
+                        tooltip: { mode: 'index', intersect: false }
+                    }
+                }
+            });
+        }
+
         var table = $('#tabel-alumni').DataTable({
             responsive: true,
             serverSide: true,

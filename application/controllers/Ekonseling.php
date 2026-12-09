@@ -70,11 +70,19 @@ class Ekonseling extends CI_Controller {
         $guru_id = $guru ? (int)$guru['guru_id'] : 0;
         $data['guru_bk'] = $guru;
 
-        // 1. Siswa Binaan BK
+        // Tahun ajaran aktif untuk memastikan hanya siswa di rombel aktif
+        $tahun_aktif = $this->db->get_where('tbl_tahunajaran', ['status' => 'aktif'])->row();
+        $tahun_aktif_id = $tahun_aktif ? (int) $tahun_aktif->tahun_id : 0;
+
+        // 1. Siswa Binaan BK (hanya siswa aktif & berada di rombel aktif)
         $this->db->select('s.nim, s.nama, s.rombel_id, s.foto, r.rombel_nama');
         $this->db->from('tbl_siswa s');
-        $this->db->join('tbl_rombel r', 's.rombel_id = r.rombel_id', 'left');
+        $this->db->join('tbl_rombel r', 's.rombel_id = r.rombel_id', 'inner');
         $this->db->where('s.status', '1');
+        $this->db->where('s.rombel_id >', 0);
+        if ($tahun_aktif_id > 0) {
+            $this->db->where('r.tahun_id', $tahun_aktif_id);
+        }
         if ($guru_id > 0 && $level !== 'administrator') {
             $this->db->group_start();
             $this->db->where('s.gurubp_id', $guru_id);
@@ -121,10 +129,14 @@ class Ekonseling extends CI_Controller {
             (SELECT kasus_id FROM tbl_konseling_kasus kk WHERE kk.nim = s.nim ORDER BY kk.kasus_id DESC LIMIT 1) as latest_kasus_id
         ");
         $this->db->from('tbl_siswa s');
-        $this->db->join('tbl_rombel r', 's.rombel_id = r.rombel_id', 'left');
+        $this->db->join('tbl_rombel r', 's.rombel_id = r.rombel_id', 'inner');
         $this->db->join('tbl_pelanggaran_siswa ps', 'ps.nim = s.nim', 'inner');
         $this->db->join('tbl_pelanggaran p', 'ps.pelanggaran_id = p.pelanggaran_id', 'left');
         $this->db->where('s.status', '1');
+        $this->db->where('s.rombel_id >', 0);
+        if ($tahun_aktif_id > 0) {
+            $this->db->where('r.tahun_id', $tahun_aktif_id);
+        }
         if (!empty($binaan_nims) && $level !== 'administrator') {
             $this->db->where_in('s.nim', $binaan_nims);
         }
@@ -142,11 +154,16 @@ class Ekonseling extends CI_Controller {
         }
         $data['total_siswa_perhatian'] = $high_alert_count;
 
-        // 4. Kasus Konseling Terkini
+        // 4. Kasus Konseling Terkini (hanya siswa aktif di rombel aktif)
         $this->db->select('k.*, s.nama as nama_siswa, s.foto as foto_siswa, r.rombel_nama');
         $this->db->from('tbl_konseling_kasus k');
-        $this->db->join('tbl_siswa s', 'k.nim = s.nim', 'left');
-        $this->db->join('tbl_rombel r', 's.rombel_id = r.rombel_id', 'left');
+        $this->db->join('tbl_siswa s', 'k.nim = s.nim', 'inner');
+        $this->db->join('tbl_rombel r', 's.rombel_id = r.rombel_id', 'inner');
+        $this->db->where('s.status', '1');
+        $this->db->where('s.rombel_id >', 0);
+        if ($tahun_aktif_id > 0) {
+            $this->db->where('r.tahun_id', $tahun_aktif_id);
+        }
         if (!empty($binaan_nims) && $level !== 'administrator') {
             $this->db->where_in('k.nim', $binaan_nims);
         }
@@ -219,8 +236,13 @@ class Ekonseling extends CI_Controller {
         $this->db->select('ps.*, s.nama, s.foto, r.rombel_nama, p.pelanggaran_nama');
         $this->db->from('tbl_pelanggaran_siswa ps');
         $this->db->join('tbl_siswa s', 'ps.nim = s.nim');
-        $this->db->join('tbl_rombel r', 's.rombel_id = r.rombel_id', 'left');
+        $this->db->join('tbl_rombel r', 's.rombel_id = r.rombel_id', 'inner');
         $this->db->join('tbl_pelanggaran p', 'ps.pelanggaran_id = p.pelanggaran_id', 'left');
+        $this->db->where('s.status', '1');
+        $this->db->where('s.rombel_id >', 0);
+        if ($tahun_aktif_id > 0) {
+            $this->db->where('r.tahun_id', $tahun_aktif_id);
+        }
         $this->db->where('ps.pelanggaran_tgl', $today);
         if (!empty($binaan_nims) && $level !== 'administrator') {
             $this->db->where_in('ps.nim', $binaan_nims);
@@ -368,13 +390,20 @@ class Ekonseling extends CI_Controller {
         $this->load->model('Guru_model');
         $guru = $this->Guru_model->get_guru_by_nip($username);
         
+        $tahun_aktif = $this->db->get_where('tbl_tahunajaran', ['status' => 'aktif'])->row();
+        $tahun_aktif_id = $tahun_aktif ? (int) $tahun_aktif->tahun_id : 0;
+
         if ($level === 'administrator') {
             $this->db->select("s.*, r.rombel_nama,
                 (SELECT COALESCE(SUM(COALESCE(ps.pelanggaran_point, p.pelanggaran_point)), 0) FROM tbl_pelanggaran_siswa ps JOIN tbl_pelanggaran p ON ps.pelanggaran_id = p.pelanggaran_id WHERE ps.nim = s.nim) as total_poin_pelanggaran,
                 (SELECT COALESCE(SUM(r2.reward_point), 0) FROM tbl_reward_siswa rs JOIN tbl_reward r2 ON rs.reward_id = r2.reward_id WHERE rs.nim = s.nim) as total_poin_reward");
             $this->db->from('tbl_siswa s');
-            $this->db->join('tbl_rombel r', 's.rombel_id = r.rombel_id');
+            $this->db->join('tbl_rombel r', 's.rombel_id = r.rombel_id', 'inner');
             $this->db->where('s.status', '1');
+            $this->db->where('s.rombel_id >', 0);
+            if ($tahun_aktif_id > 0) {
+                $this->db->where('r.tahun_id', $tahun_aktif_id);
+            }
             $this->db->order_by('r.rombel_nama', 'asc');
             $this->db->order_by('s.nama', 'asc');
             $siswa = $this->db->get()->result();
@@ -383,8 +412,12 @@ class Ekonseling extends CI_Controller {
                 (SELECT COALESCE(SUM(COALESCE(ps.pelanggaran_point, p.pelanggaran_point)), 0) FROM tbl_pelanggaran_siswa ps JOIN tbl_pelanggaran p ON ps.pelanggaran_id = p.pelanggaran_id WHERE ps.nim = s.nim) as total_poin_pelanggaran,
                 (SELECT COALESCE(SUM(r2.reward_point), 0) FROM tbl_reward_siswa rs JOIN tbl_reward r2 ON rs.reward_id = r2.reward_id WHERE rs.nim = s.nim) as total_poin_reward");
             $this->db->from('tbl_siswa s');
-            $this->db->join('tbl_rombel r', 's.rombel_id = r.rombel_id');
+            $this->db->join('tbl_rombel r', 's.rombel_id = r.rombel_id', 'inner');
             $this->db->where('s.status', '1');
+            $this->db->where('s.rombel_id >', 0);
+            if ($tahun_aktif_id > 0) {
+                $this->db->where('r.tahun_id', $tahun_aktif_id);
+            }
             $this->db->group_start();
             $this->db->where('s.gurubp_id', $guru['guru_id']);
             $this->db->or_where('r.gurubp_id', $guru['guru_id']);

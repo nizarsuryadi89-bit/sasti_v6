@@ -346,9 +346,13 @@
                                         <tr>
                                             <td class="ps-3 fw-bold text-muted"><?= $no++ ?></td>
                                             <td>
-                                                <div class="fw-bold text-dark"><?= htmlspecialchars($pr->nama_proker) ?></div>
-                                                <?php if (!empty($pr->tujuan)): ?>
-                                                    <small class="text-muted d-block"><?= htmlspecialchars($pr->tujuan) ?></small>
+                                                <?php 
+                                                $judul_pr = !empty($pr->judul_proker) ? $pr->judul_proker : (!empty($pr->nama_proker) ? $pr->nama_proker : '-');
+                                                $desc_pr  = !empty($pr->deskripsi) ? $pr->deskripsi : (!empty($pr->tujuan) ? $pr->tujuan : '');
+                                                ?>
+                                                <div class="fw-bold text-dark"><?= htmlspecialchars($judul_pr) ?></div>
+                                                <?php if (!empty($desc_pr)): ?>
+                                                    <small class="text-muted d-block"><?= htmlspecialchars($desc_pr) ?></small>
                                                 <?php endif; ?>
                                             </td>
                                             <td>

@@ -138,11 +138,72 @@ class Alumni extends CI_Controller
             $list_angkatan[] = $rt->angkatan;
         }
 
+        $tracer_labels = [
+            'kuliah' => 'Studi lanjut',
+            'kerja' => 'Bekerja',
+            'wirausaha' => 'Berwirausaha',
+            'mencari_kerja' => 'Mencari kerja',
+            'lainnya' => 'Lainnya',
+            'belum_diisi' => 'Belum terkonfirmasi'
+        ];
+        $tracer_counts = array_fill_keys(array_keys($tracer_labels), 0);
+        $status_expression = "CASE
+            WHEN status_alumni IS NULL OR TRIM(status_alumni) = '' THEN 'belum_diisi'
+            WHEN status_alumni = 'mencari_kerja' AND (detail_alumni IS NULL OR TRIM(detail_alumni) = '') THEN 'belum_diisi'
+            WHEN status_alumni IN ('kuliah', 'kerja', 'wirausaha', 'mencari_kerja', 'lainnya') THEN status_alumni
+            ELSE 'belum_diisi'
+        END";
+
+        $tracer_status_rows = $this->db->query(
+            "SELECT {$status_expression} AS status_key, COUNT(*) AS jumlah
+             FROM tbl_siswa
+             WHERE status = ?
+             GROUP BY status_key",
+            [2]
+        )->result();
+
+        foreach ($tracer_status_rows as $row) {
+            if (array_key_exists($row->status_key, $tracer_counts)) {
+                $tracer_counts[$row->status_key] = (int) $row->jumlah;
+            }
+        }
+
+        $tracer_year_rows = $this->db->query(
+            "SELECT tahun_lulus, {$status_expression} AS status_key, COUNT(*) AS jumlah
+             FROM tbl_siswa
+             WHERE status = ?
+               AND tahun_lulus REGEXP '^[0-9]{4}$'
+               AND CAST(tahun_lulus AS UNSIGNED) BETWEEN 1900 AND 2100
+             GROUP BY tahun_lulus, status_key
+             ORDER BY CAST(tahun_lulus AS UNSIGNED) ASC",
+            [2]
+        )->result();
+
+        $tracer_year_labels = [];
+        $tracer_year_data = [];
+        foreach ($tracer_year_rows as $row) {
+            $year = (string) $row->tahun_lulus;
+            if (!isset($tracer_year_data[$year])) {
+                $tracer_year_labels[] = $year;
+                $tracer_year_data[$year] = array_fill_keys(array_keys($tracer_labels), 0);
+            }
+            if (array_key_exists($row->status_key, $tracer_year_data[$year])) {
+                $tracer_year_data[$year][$row->status_key] = (int) $row->jumlah;
+            }
+        }
+
         $data = [
             'judul' => 'Database Alumni',
             'angkatan_filter' => $angkatan_filter,
             'status_filter' => $status_filter,
             'list_angkatan' => $list_angkatan,
+            'tracer' => [
+                'labels' => $tracer_labels,
+                'counts' => $tracer_counts,
+                'total' => array_sum($tracer_counts),
+                'year_labels' => $tracer_year_labels,
+                'year_data' => $tracer_year_data
+            ],
             'stats' => [
                 'total' => $total,
                 'laki' => $laki,

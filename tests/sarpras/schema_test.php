@@ -79,7 +79,13 @@ try {
     $path = dirname(__DIR__, 2) . '/application/migrations/sql/202610030001_sarpras_foundation.sql';
     $sql = file_get_contents($path);
     verify($sql !== false, 'SQL migration readable');
-    $connection->multi_query($sql);
+    $photoMigrationPath = dirname(__DIR__, 2) . '/application/migrations/sql/202612070001_sarpras_barang_foto.sql';
+    $photoMigrationSql = file_get_contents($photoMigrationPath);
+    verify($photoMigrationSql !== false, 'Master goods photo migration readable');
+    $quantityMigrationPath = dirname(__DIR__, 2) . '/application/migrations/sql/202612070002_sarpras_aset_jumlah.sql';
+    $quantityMigrationSql = file_get_contents($quantityMigrationPath);
+    verify($quantityMigrationSql !== false, 'Inventory quantity migration readable');
+    $connection->multi_query($sql . "\n" . $photoMigrationSql . "\n" . $quantityMigrationSql);
     do {
         $result = $connection->store_result();
         if ($result instanceof mysqli_result) {
@@ -95,6 +101,8 @@ try {
     verify(strpos($migrationMode, 'STRICT_ALL_TABLES') !== false && strpos($migrationMode, 'NO_ZERO_DATE') !== false,
         'Migration enables strict import mode and preserves existing session modes');
     verify((int) scalar($connection, "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND LEFT(TABLE_NAME,8)='sarpras_' AND ENGINE='InnoDB' AND TABLE_COLLATION='utf8mb4_general_ci'") === 9, 'Nine InnoDB tables created');
+    verify((int) scalar($connection, "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='sarpras_barang' AND COLUMN_NAME='foto' AND DATA_TYPE='varchar' AND CHARACTER_MAXIMUM_LENGTH=255 AND IS_NULLABLE='YES'") === 1, 'Master goods photo path is optional and bounded');
+    verify((int) scalar($connection, "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='sarpras_aset' AND COLUMN_NAME='jumlah' AND DATA_TYPE='int' AND COLUMN_TYPE LIKE '%unsigned%' AND IS_NULLABLE='NO' AND COLUMN_DEFAULT='1'") === 1, 'Asset quantity is unsigned, required and defaults to one');
     verify((int) scalar($connection, "SELECT COUNT(*) FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA=DATABASE()") === 32, 'All 32 foreign keys created');
     verify((int) scalar($connection, "SELECT COUNT(*) FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA=DATABASE() AND (DELETE_RULE <> 'RESTRICT' OR UPDATE_RULE <> 'RESTRICT')") === 0, 'No cascading foreign keys');
     verify(scalar($connection, "SELECT GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='sarpras_riwayat_kondisi' AND INDEX_NAME='idx_sarpras_riwayat_tanggal'") === 'tanggal_pemeriksaan,id', 'Global condition history index matches deterministic ordering');
@@ -154,6 +162,7 @@ try {
         "UPDATE sarpras_barang SET nama_barang='' WHERE id=1",
         "UPDATE sarpras_gedung SET jumlah_lantai=0 WHERE id=1",
         "UPDATE sarpras_ruangan SET luas_ruangan=-1 WHERE id=1",
+        "UPDATE sarpras_aset SET jumlah=0 WHERE id=1",
         "UPDATE sarpras_aset SET harga_perolehan=-1 WHERE id=1",
         "UPDATE sarpras_aset SET tahun_perolehan=99 WHERE id=1",
         "UPDATE sarpras_aset SET tahun_perolehan=2025 WHERE id=1"

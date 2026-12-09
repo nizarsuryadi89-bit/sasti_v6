@@ -172,12 +172,39 @@
         <!-- Perhitungan Statistik -->
         <?php
         $kkm = isset($kuis->kkm) && $kuis->kkm > 0 ? (float)$kuis->kkm : 75;
-        $total = count($hasil);
+        $hasil = isset($hasil) && is_array($hasil) ? $hasil : [];
+        $hasil_umum = isset($hasil_umum) && is_array($hasil_umum) ? $hasil_umum : [];
+
+        $all_print_participants = [];
+        foreach ($hasil as $h) {
+            $p = clone $h;
+            $p->is_umum = false;
+            $p->nama_tampil = $h->nama_siswa;
+            $p->identitas_tampil = $h->siswa_nim;
+            $all_print_participants[] = $p;
+        }
+        foreach ($hasil_umum as $hu) {
+            $p = new stdClass();
+            $p->id = $hu->id ?? 0;
+            $p->siswa_nim = $hu->nomor_peserta;
+            $p->nama_siswa = $hu->nama_lengkap;
+            $p->nama_tampil = $hu->nama_lengkap . ' (Umum)';
+            $p->identitas_tampil = $hu->nomor_peserta;
+            $p->skor = (float)($hu->skor ?? 0);
+            $p->status = $hu->status ?? '';
+            $p->waktu_mulai = $hu->waktu_mulai ?? null;
+            $p->waktu_selesai = $hu->waktu_selesai ?? null;
+            $p->jawaban_json = $hu->jawaban_json ?? '[]';
+            $p->is_umum = true;
+            $all_print_participants[] = $p;
+        }
+
+        $total = count($all_print_participants);
         $skor_list = [];
         $lulus = 0;
         $remidi = 0;
 
-        foreach ($hasil as $h) {
+        foreach ($all_print_participants as $h) {
             $skor_val = (float)$h->skor;
             $skor_list[] = $skor_val;
             if ($skor_val >= $kkm) {
@@ -214,14 +241,26 @@
                 foreach ($hasil as $h) {
                     $jwb_arr = json_decode((string) ($h->jawaban_json ?? '[]'), true) ?? [];
                     if (!$jwb_arr) continue;
+
+                    // Lewati siswa jika tidak ditugaskan butir soal ini (komposisi/random)
+                    $terpilih_siswa = !empty($h->soal_terpilih) ? json_decode($h->soal_terpilih, true) : null;
+                    if (is_array($terpilih_siswa) && !empty($terpilih_siswa)) {
+                        if (!in_array((int)$s->id, array_map('intval', $terpilih_siswa), true)) {
+                            continue;
+                        }
+                    }
+
                     $total_jwb++;
                     $u_ans = $jwb_arr[$s->id] ?? null;
                     if ($s->tipe_soal == 'pilihan_ganda') {
-                        if ($u_ans == $s->jawaban_benar) $benar_cnt++;
+                        if (strtoupper(trim((string)$u_ans)) === strtoupper(trim((string)$s->jawaban_benar))) $benar_cnt++;
                     } elseif ($s->tipe_soal == 'ceklis') {
                         if (is_array($u_ans)) {
-                            sort($u_ans);
-                            if (implode(',', $u_ans) == $s->jawaban_benar) $benar_cnt++;
+                            $u_clean = array_map(function($x){ return strtoupper(trim((string)$x)); }, $u_ans);
+                            sort($u_clean);
+                            $k_clean = array_map('trim', explode(',', strtoupper($s->jawaban_benar)));
+                            sort($k_clean);
+                            if (implode(',', $u_clean) === implode(',', $k_clean)) $benar_cnt++;
                         }
                     } elseif ($s->tipe_soal == 'isian' || $s->tipe_soal == '') {
                         if (is_string($u_ans) && trim(strtolower($u_ans)) == trim(strtolower($s->jawaban_benar))) {
@@ -337,13 +376,13 @@
                     </tr>
                 </thead>
                 <tbody>
-                    <?php if (empty($hasil)): ?>
+                    <?php if (empty($all_print_participants)): ?>
                         <tr>
                             <td colspan="6" class="text-center py-3">Tidak ada data pengerjaan kuis.</td>
                         </tr>
                     <?php else:
                         $no = 1;
-                        foreach ($hasil as $h): 
+                        foreach ($all_print_participants as $h): 
                             $is_tuntas = ($h->skor >= $kkm);
                             $is_diskualifikasi = (($h->status ?? '') === 'diskualifikasi');
                             if ($is_diskualifikasi) {
@@ -367,7 +406,7 @@
                             <tr>
                                 <td class="text-center"><?= $no++ ?></td>
                                 <td class="text-center"><?= $h->siswa_nim ?></td>
-                                <td class="fw-bold"><?= strtoupper(htmlspecialchars($h->nama_siswa)) ?></td>
+                                <td class="fw-bold"><?= strtoupper(htmlspecialchars($h->nama_tampil)) ?></td>
                                 <td class="text-center fw-bold"><?= $h->skor ?></td>
                                 <td class="text-center <?= $status_class ?>"><?= $status_label ?></td>
                                 <td class="small"><?= $rek_siswa ?></td>

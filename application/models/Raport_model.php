@@ -8,6 +8,7 @@ class Raport_model extends CI_Model {
     public function __construct() {
         parent::__construct();
         $this->_ensure_table();
+        $this->_ensure_nilai_arsip_table();
     }
 
     /**
@@ -128,6 +129,54 @@ class Raport_model extends CI_Model {
         }
     }
 
+    private function _ensure_nilai_arsip_table()
+    {
+        if ($this->db->table_exists('tbl_nilai_semester_arsip')) {
+            return;
+        }
+
+        $this->load->dbforge();
+        $fields = [
+            'siswa_nim' => [
+                'type'       => 'VARCHAR',
+                'constraint' => 30,
+            ],
+            'mapel_id' => [
+                'type'       => 'INT',
+                'constraint' => 11,
+            ],
+            'tahun_id' => [
+                'type'       => 'INT',
+                'constraint' => 11,
+            ],
+            'semester' => [
+                'type'       => 'VARCHAR',
+                'constraint' => 10,
+            ],
+            'rombel_id' => [
+                'type'       => 'INT',
+                'constraint' => 11,
+            ],
+            'nilai_akhir' => [
+                'type'       => 'DECIMAL',
+                'constraint' => '5,2',
+                'null'       => TRUE,
+            ],
+            'created_at' => [
+                'type' => 'DATETIME',
+                'null' => TRUE,
+            ],
+            'updated_at' => [
+                'type' => 'DATETIME',
+                'null' => TRUE,
+            ],
+        ];
+
+        $this->dbforge->add_field($fields);
+        $this->dbforge->add_key(['siswa_nim', 'mapel_id', 'tahun_id', 'semester'], TRUE);
+        $this->dbforge->create_table('tbl_nilai_semester_arsip', TRUE);
+    }
+
     /**
      * Ambil data Tahun Ajaran Aktif
      */
@@ -138,6 +187,291 @@ class Raport_model extends CI_Model {
             $ta = $this->db->order_by('tahun_id', 'DESC')->get('tbl_tahunajaran')->row();
         }
         return $ta;
+    }
+
+    public function get_previous_semester_context()
+    {
+        $tahun_aktif = $this->get_tahun_aktif();
+        if (!$tahun_aktif) {
+            return null;
+        }
+
+        if ((int) date('n') >= 7) {
+            $tahun_sebelumnya = $this->db
+                ->where('tahun_id <', (int) $tahun_aktif->tahun_id)
+                ->order_by('tahun_id', 'DESC')
+                ->get('tbl_tahunajaran')
+                ->row();
+
+            if (!$tahun_sebelumnya) {
+                return null;
+            }
+
+            return [
+                'tahun_id' => (int) $tahun_sebelumnya->tahun_id,
+                'semester' => 'Genap',
+                'label' => 'Genap ' . ($tahun_sebelumnya->tahun_ajaran ?? ''),
+            ];
+        }
+
+        return [
+            'tahun_id' => (int) $tahun_aktif->tahun_id,
+            'semester' => 'Ganjil',
+            'label' => 'Ganjil ' . ($tahun_aktif->tahun_ajaran ?? ''),
+        ];
+    }
+
+    public function get_legacy_previous_semester_number($rombel_nama, $semester_context)
+    {
+        if (empty($semester_context['semester'])) {
+            return null;
+        }
+
+        $kelas_nama = strtoupper((string) $rombel_nama);
+        $semester_ganjil_kelas = strpos($kelas_nama, 'XII') === 0
+            ? 5
+            : (strpos($kelas_nama, 'XI') === 0 ? 3 : 1);
+
+        return $semester_context['semester'] === 'Genap'
+            ? $semester_ganjil_kelas - 1
+            : $semester_ganjil_kelas;
+    }
+
+    public function get_arsip_nilai_sebelumnya($nims, $mapel_id, $semester_context, $legacy_mapel_code = null, $legacy_semester_number = null)
+    {
+        if (empty($nims) || empty($mapel_id) || empty($semester_context)) {
+            return [];
+        }
+
+        $rows = $this->db
+            ->select('siswa_nim, nilai_akhir')
+            ->where_in('siswa_nim', $nims)
+            ->where('mapel_id', (int) $mapel_id)
+            ->where('tahun_id', (int) $semester_context['tahun_id'])
+            ->where('semester', $semester_context['semester'])
+            ->get('tbl_nilai_semester_arsip')
+            ->result();
+
+        $nilai = [];
+        foreach ($rows as $row) {
+            $nilai[$row->siswa_nim] = $row->nilai_akhir;
+        }
+
+        $nims_tanpa_arsip = array_values(array_filter($nims, function ($nim) use ($nilai) {
+            return !array_key_exists($nim, $nilai);
+        }));
+        $legacy_prefix = strtolower(preg_replace('/[^a-z0-9_]/i', '', (string) $legacy_mapel_code));
+        $legacy_semester_number = (int) $legacy_semester_number;
+        $legacy_column = $legacy_prefix . '_' . $legacy_semester_number;
+
+        if (
+            !empty($nims_tanpa_arsip)
+            && $legacy_semester_number > 0
+            && preg_match('/^[a-z][a-z0-9_]*_[1-6]$/', $legacy_column)
+            && $this->db->table_exists('tbl_nilai')
+            && $this->db->field_exists($legacy_column, 'tbl_nilai')
+        ) {
+            $legacy_rows = $this->db
+                ->select('nim, ' . $legacy_column . ' AS nilai_akhir', false)
+                ->where_in('nim', $nims_tanpa_arsip)
+                ->where($legacy_column . ' >', 0)
+                ->get('tbl_nilai')
+                ->result();
+
+            foreach ($legacy_rows as $row) {
+                $nilai[$row->nim] = $row->nilai_akhir;
+            }
+        }
+
+        return $nilai;
+    }
+
+    public function get_previous_semester_parallel_rankings($rombel_id, $semester_context, $legacy_semester_number = null)
+    {
+        $empty_result = ['ranks' => [], 'averages' => [], 'eligible_count' => 0];
+        if ((int) $rombel_id <= 0 || empty($semester_context)) {
+            return $empty_result;
+        }
+
+        $rombel = $this->get_detail_rombel($rombel_id);
+        if (!$rombel || empty($rombel->tahun_id)) {
+            return $empty_result;
+        }
+
+        $rombels = $this->db
+            ->select('rombel_id, rombel_nama')
+            ->where('tahun_id', (int) $rombel->tahun_id)
+            ->get('tbl_rombel')
+            ->result();
+
+        $rombel_ids = [];
+        foreach ($rombels as $parallel_rombel) {
+            if (preg_match('/^XII(?:\s*-\s*|\s+)(?:[1-9]|1[01])$/i', trim((string) $parallel_rombel->rombel_nama))) {
+                $rombel_ids[] = (int) $parallel_rombel->rombel_id;
+            }
+        }
+        if (empty($rombel_ids)) {
+            return $empty_result;
+        }
+
+        $student_rows = $this->db
+            ->select('nim')
+            ->where_in('rombel_id', $rombel_ids)
+            ->where('status', '1')
+            ->get('tbl_siswa')
+            ->result_array();
+        $nims = array_values(array_unique(array_filter(array_column($student_rows, 'nim'))));
+        if (empty($nims)) {
+            return $empty_result;
+        }
+
+        $previous_year_id = (int) ($semester_context['tahun_id'] ?? 0);
+        if ($previous_year_id <= 0) {
+            return $empty_result;
+        }
+
+        $previous_class_level = $semester_context['semester'] === 'Genap' ? 'XI' : 'XII';
+        $class_pattern = '/^' . $previous_class_level . '(?:\s*-\s*|\s+)(?:[1-9]|1[01])$/i';
+        $previous_rombels = $this->db
+            ->select('rombel_id, rombel_nama')
+            ->where('tahun_id', $previous_year_id)
+            ->get('tbl_rombel')
+            ->result();
+
+        $mapel_by_id = [];
+        foreach ($previous_rombels as $previous_rombel) {
+            if (!preg_match($class_pattern, trim((string) $previous_rombel->rombel_nama))) {
+                continue;
+            }
+
+            foreach ($this->get_jadwal_rombel($previous_rombel->rombel_id) as $mapel) {
+                $mapel_by_id[(int) $mapel->mapel_id] = $mapel;
+            }
+        }
+        $mapel_list = array_values($mapel_by_id);
+        if (empty($mapel_list)) {
+            return $empty_result;
+        }
+
+        $total_nilai = array_fill_keys($nims, 0.0);
+        $jumlah_mapel = array_fill_keys($nims, 0);
+        foreach ($mapel_list as $mapel) {
+            $nilai_mapel = $this->get_arsip_nilai_sebelumnya(
+                $nims,
+                $mapel->mapel_id,
+                $semester_context,
+                $mapel->kode_mapel ?? null,
+                $legacy_semester_number
+            );
+            foreach ($nilai_mapel as $nim => $nilai) {
+                if ($nilai !== null && $nilai !== '' && is_numeric($nilai) && (float) $nilai > 0 && isset($total_nilai[$nim])) {
+                    $total_nilai[$nim] += (float) $nilai;
+                    $jumlah_mapel[$nim]++;
+                }
+            }
+        }
+
+        $ranking_scores = [];
+        $averages = [];
+        foreach ($nims as $nim) {
+            if ($jumlah_mapel[$nim] > 0) {
+                $average = round($total_nilai[$nim] / $jumlah_mapel[$nim], 2);
+                $ranking_scores[$nim] = $average;
+                $averages[$nim] = $average;
+            }
+        }
+
+        $eligible_count = count($ranking_scores);
+        if ($eligible_count === 0) {
+            return $empty_result;
+        }
+
+        arsort($ranking_scores, SORT_NUMERIC);
+        $ranks = [];
+        $rank = 0;
+        $position = 0;
+        $previous_grade = null;
+        foreach ($ranking_scores as $nim => $average) {
+            $position++;
+            if ($previous_grade === null || $average !== $previous_grade) {
+                $rank = $position;
+            }
+            $ranks[$nim] = $rank;
+            $previous_grade = $average;
+        }
+
+        return [
+            'ranks' => $ranks,
+            'averages' => $averages,
+            'eligible_count' => $eligible_count,
+        ];
+    }
+
+    public function arsipkan_nilai_semester($rombel_id, $tipe_ujian)
+    {
+        $tipe_ujian = strtolower($tipe_ujian);
+        if (!in_array($tipe_ujian, ['psas', 'psat'], TRUE)) {
+            return FALSE;
+        }
+
+        $rombel = $this->get_detail_rombel($rombel_id);
+        if (!$rombel) {
+            return FALSE;
+        }
+
+        $leger = $this->get_leger_nilai_kelas($rombel_id, $tipe_ujian);
+        if (empty($leger['siswa']) || empty($leger['jadwal'])) {
+            return FALSE;
+        }
+
+        $semester = $tipe_ujian === 'psat' ? 'Genap' : 'Ganjil';
+        $tahun_id = (int) $rombel->tahun_id;
+        $now = date('Y-m-d H:i:s');
+        if (!$this->db->trans_begin()) {
+            return FALSE;
+        }
+        $count = 0;
+
+        foreach ($leger['siswa'] as $siswa) {
+            foreach ($leger['jadwal'] as $jadwal) {
+                $nilai = $siswa['nilai_per_mapel'][$jadwal->id]['na'] ?? 0;
+                $key = [
+                    'siswa_nim' => $siswa['nim'],
+                    'mapel_id' => (int) $jadwal->mapel_id,
+                    'tahun_id' => $tahun_id,
+                    'semester' => $semester,
+                ];
+                $data = $key + [
+                    'rombel_id' => (int) $rombel_id,
+                    'nilai_akhir' => $nilai > 0 ? $nilai : null,
+                    'updated_at' => $now,
+                ];
+
+                $exists = $this->db->where($key)->get('tbl_nilai_semester_arsip')->row();
+                if ($exists) {
+                    $saved = $this->db->where($key)->update('tbl_nilai_semester_arsip', $data);
+                } else {
+                    $data['created_at'] = $now;
+                    $saved = $this->db->insert('tbl_nilai_semester_arsip', $data);
+                }
+
+                if (!$saved) {
+                    $this->db->trans_rollback();
+                    return FALSE;
+                }
+                $count++;
+            }
+        }
+
+        if (!$this->db->trans_status()) {
+            $this->db->trans_rollback();
+            return FALSE;
+        }
+
+        if (!$this->db->trans_commit()) {
+            return FALSE;
+        }
+        return $count;
     }
 
     /**
@@ -412,8 +746,31 @@ class Raport_model extends CI_Model {
             return [
                 'siswa' => [],
                 'jadwal' => $jadwal_list,
-                'mapel_stat' => []
+                'mapel_stat' => [],
+                'semester_sebelumnya_label' => null,
             ];
+        }
+
+        $rombel = $this->get_detail_rombel($rombel_id);
+        $semester_sebelumnya = $this->get_previous_semester_context();
+        $legacy_semester_number = $this->get_legacy_previous_semester_number(
+            $rombel->rombel_nama ?? '',
+            $semester_sebelumnya
+        );
+        $nims = array_map(function ($siswa) {
+            return $siswa->nim;
+        }, $siswa_list);
+        $nilai_sebelumnya_per_mapel = [];
+        if ($semester_sebelumnya) {
+            foreach ($jadwal_list as $jadwal) {
+                $nilai_sebelumnya_per_mapel[$jadwal->id] = $this->get_arsip_nilai_sebelumnya(
+                    $nims,
+                    $jadwal->mapel_id,
+                    $semester_sebelumnya,
+                    $jadwal->kode_mapel ?? null,
+                    $legacy_semester_number
+                );
+            }
         }
 
         // Kumpulkan seluruh jadwal_id dari semua mapel unik
@@ -457,12 +814,14 @@ class Raport_model extends CI_Model {
             $total_nilai = 0;
             $mapel_terisi = 0;
             $nilai_per_mapel = [];
+            $nilai_sebelumnya_siswa = [];
 
             foreach ($jadwal_list as $j) {
                 $row_nilai = $nilai_matrix[$s->nim][$j->id] ?? [];
                 $kalkulasi = $this->hitung_na($row_nilai, $j, $tipe_ujian);
 
                 $nilai_per_mapel[$j->id] = $kalkulasi;
+                $nilai_sebelumnya_siswa[$j->id] = $nilai_sebelumnya_per_mapel[$j->id][$s->nim] ?? null;
 
                 if ($kalkulasi['na'] > 0) {
                     $total_nilai += $kalkulasi['na'];
@@ -471,7 +830,7 @@ class Raport_model extends CI_Model {
             }
 
             $total_mapel = count($jadwal_list);
-            $rata_rata = $total_mapel > 0 ? round($total_nilai / $total_mapel, 2) : 0;
+            $rata_rata = $mapel_terisi > 0 ? round($total_nilai / $mapel_terisi, 2) : 0;
 
             $leger_data[] = [
                 'nim'             => $s->nim,
@@ -480,6 +839,7 @@ class Raport_model extends CI_Model {
                 'jk'              => $s->jenis_kelamin,
                 'foto'            => $s->foto,
                 'nilai_per_mapel' => $nilai_per_mapel,
+                'nilai_sebelumnya_per_mapel' => $nilai_sebelumnya_siswa,
                 'total_nilai'     => $total_nilai,
                 'rata_rata'       => $rata_rata,
                 'mapel_terisi'    => $mapel_terisi,
@@ -529,7 +889,8 @@ class Raport_model extends CI_Model {
             'siswa'       => $leger_by_nama,
             'siswa_rank'  => $leger_data,
             'jadwal'      => $jadwal_list,
-            'mapel_stat'  => $mapel_stat
+            'mapel_stat'  => $mapel_stat,
+            'semester_sebelumnya_label' => $semester_sebelumnya['label'] ?? null,
         ];
 
         return self::$_leger_cache[$cache_key];

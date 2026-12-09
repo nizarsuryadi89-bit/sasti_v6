@@ -540,6 +540,52 @@
             </div>
             <div class="modal-body p-4 bg-light">
                 <div class="d-flex flex-column gap-3">
+                    <?php
+                    $nim_login = $this->session->userdata('username');
+                    $managed_ekskuls = [];
+                    if (!empty($nim_login)) {
+                        $managed_ekskuls = $this->db->query("
+                            SELECT e.ekskul_id, e.ekskul_nama, e.logo, 
+                                   CASE 
+                                       WHEN e.ketua_nis = ? THEN 'Ketua Ekskul'
+                                       WHEN e.wakil_nis = ? THEN 'Wakil Ketua'
+                                       WHEN e.sekretaris_nis = ? THEN 'Sekretaris'
+                                       WHEN e.bendahara_nis = ? THEN 'Bendahara'
+                                       ELSE r.jabatan_id
+                                   END as jabatan_title
+                            FROM tbl_ekskul e
+                            LEFT JOIN tbl_ekskul_rombel r ON r.ekskul_id = e.ekskul_id AND r.nis = ? AND r.status = 'approved'
+                            WHERE e.ketua_nis = ? 
+                               OR e.wakil_nis = ? 
+                               OR e.sekretaris_nis = ? 
+                               OR e.bendahara_nis = ?
+                               OR (r.nis = ? AND LOWER(TRIM(r.jabatan_id)) IN ('ketua', 'ketua ekskul', 'wakil ketua', 'sekretaris', 'bendahara', 'pengurus'))
+                            GROUP BY e.ekskul_id
+                        ", [$nim_login, $nim_login, $nim_login, $nim_login, $nim_login, $nim_login, $nim_login, $nim_login, $nim_login, $nim_login])->result();
+                    }
+                    ?>
+                    <?php if (!empty($managed_ekskuls)): ?>
+                        <?php foreach ($managed_ekskuls as $me): ?>
+                            <a href="<?= base_url('ekskul/detail/' . $me->ekskul_id) ?>" class="text-decoration-none">
+                                <div class="card border-0 shadow-sm rounded-4 h-100 p-3 hover-shadow-sm transition-all" style="background: linear-gradient(135deg, #1e1b4b 0%, #312e81 100%); color: white;">
+                                    <div class="d-flex align-items-center justify-content-between">
+                                        <div class="d-flex align-items-center gap-3">
+                                            <div class="bg-warning text-dark rounded-circle d-flex align-items-center justify-content-center flex-shrink-0 fw-bold" style="width: 45px; height: 45px;">
+                                                <i class="bi bi-shield-check fs-4"></i>
+                                            </div>
+                                            <div>
+                                                <span class="badge bg-warning text-dark rounded-pill px-2 py-1 mb-1 font-monospace" style="font-size: 0.65rem;"><?= htmlspecialchars($me->jabatan_title ?: 'Ketua Ekskul') ?></span>
+                                                <h6 class="fw-bold mb-0 text-white">Kelola <?= htmlspecialchars($me->ekskul_nama) ?></h6>
+                                                <p class="mb-0 text-white-50 small" style="font-size: 0.75rem;">Edit profil, anggota, proker & absensi</p>
+                                            </div>
+                                        </div>
+                                        <i class="bi bi-chevron-right text-white-50"></i>
+                                    </div>
+                                </div>
+                            </a>
+                        <?php endforeach; ?>
+                    <?php endif; ?>
+
                     <a href="<?= base_url('ekskul/absensi?scan=1') ?>" class="text-decoration-none">
                         <div class="card border-0 shadow-sm rounded-4 h-100 p-3 hover-shadow-sm transition-all" style="background: white;">
                             <div class="d-flex align-items-center gap-3">

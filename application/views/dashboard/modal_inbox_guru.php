@@ -1,9 +1,22 @@
+<?php
+if (!isset($pesan_masuk_guru)) {
+    $CI =& get_instance();
+    $CI->load->model('Pesan_model');
+    $uname = $CI->session->userdata('username');
+    $g_id = $CI->session->userdata('guru_id');
+    $nips = $CI->Pesan_model->get_user_nips($uname, $g_id);
+    $pesan_masuk_guru = $CI->Pesan_model->get_pesan_masuk_guru($nips);
+}
+?>
 <!-- Modal Inbox / Kotak Masuk Guru -->
 <div class="modal fade" id="modalInboxGuru" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
         <div class="modal-content border-0 shadow-lg" style="border-radius: 20px; overflow: hidden;">
             <div class="modal-header border-0 p-4" style="background: linear-gradient(135deg, #8e44ad 0%, #9b59b6 100%); color: white;">
-                <h5 class="modal-title fw-bold outfit"><i class="bi bi-envelope-paper-fill me-2"></i> Kotak Masuk (DM Siswa)</h5>
+                <h5 class="modal-title fw-bold outfit mb-0"><i class="bi bi-envelope-paper-fill me-2"></i> Kotak Masuk (DM Siswa)</h5>
+                <a href="<?= base_url('pesan') ?>" class="btn btn-sm btn-light text-primary fw-bold rounded-pill ms-auto me-3 px-3">
+                    <i class="bi bi-box-arrow-up-right me-1"></i> Buka Halaman Pesan
+                </a>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body p-4 bg-light">
@@ -69,8 +82,11 @@
                 </div>
 
             </div>
-            <div class="modal-footer border-0 bg-light pt-0">
-                <button type="button" class="btn btn-secondary rounded-pill w-100 fw-bold" data-bs-dismiss="modal">Tutup</button>
+            <div class="modal-footer border-0 bg-light pt-0 d-flex justify-content-between gap-2">
+                <a href="<?= base_url('pesan') ?>" class="btn btn-outline-primary rounded-pill px-4 fw-bold">
+                    <i class="bi bi-envelope-open me-1"></i> Buka Halaman Pesan Lengkap
+                </a>
+                <button type="button" class="btn btn-secondary rounded-pill px-4 fw-bold" data-bs-dismiss="modal">Tutup</button>
             </div>
         </div>
     </div>

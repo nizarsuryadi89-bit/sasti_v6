@@ -54,7 +54,7 @@ class Nilai_mapel_model extends CI_Model
 
     public function get_subject_grades_by_siswa($nim, $rombel_id)
     {
-        $this->db->select('j.id as jadwal_id, m.nama_mapel, nm.uh1, nm.uh2, nm.uts, nm.uas, nm.tugas1, nm.tugas2, nm.tugas3, nm.tugas4, nm.tugas5, nm.tugas6, nm.tugas7, nm.tugas8, nm.tugas9, nm.tugas10, nm.tugas11, nm.tugas12, nm.tugas13, nm.tugas14, nm.tugas15');
+        $this->db->select('j.id as jadwal_id, j.mapel_id, m.nama_mapel, nm.uh1, nm.uh2, nm.uts, nm.uas, nm.tugas1, nm.tugas2, nm.tugas3, nm.tugas4, nm.tugas5, nm.tugas6, nm.tugas7, nm.tugas8, nm.tugas9, nm.tugas10, nm.tugas11, nm.tugas12, nm.tugas13, nm.tugas14, nm.tugas15');
         $this->db->from('tbl_jadwal j');
         $this->db->join('tbl_mapel m', 'j.mapel_id = m.id');
         $safe_nim = $nim ? $this->db->escape_str($nim) : '';

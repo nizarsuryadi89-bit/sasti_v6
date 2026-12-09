@@ -73,6 +73,69 @@ class Ekskul extends CI_Controller {
         $this->load->view('footer', $data);
     }
 
+    /**
+     * Cek apakah user saat ini adalah Pembina (Guru/Admin) atau Ketua/Pengurus Ekskul
+     */
+    public function is_pembina_or_ketua($ekskul_id) {
+        $level = $this->session->userdata('level');
+        if ($level == 'administrator') {
+            return true;
+        }
+
+        if ($level == 'guru') {
+            return true;
+        }
+
+        if ($level == 'siswa') {
+            $username = $this->session->userdata('username');
+            if (empty($username)) return false;
+
+            $ekskul = $this->Ekskul_model->get_ekskul_by_id($ekskul_id)->row();
+            if (!$ekskul) return false;
+
+            // Cek jika siswa terdaftar sebagai Ketua, Wakil, Sekretaris, atau Bendahara di tbl_ekskul
+            if ((!empty($ekskul->ketua_nis) && $ekskul->ketua_nis == $username) ||
+                (!empty($ekskul->wakil_nis) && $ekskul->wakil_nis == $username) ||
+                (!empty($ekskul->sekretaris_nis) && $ekskul->sekretaris_nis == $username) ||
+                (!empty($ekskul->bendahara_nis) && $ekskul->bendahara_nis == $username)) {
+                return true;
+            }
+
+            // Cek juga di tbl_ekskul_rombel berdasarkan jabatan_id
+            $rombel = $this->db->get_where('tbl_ekskul_rombel', [
+                'ekskul_id' => $ekskul_id,
+                'nis' => $username,
+                'status' => 'approved'
+            ])->row();
+
+            if ($rombel && in_array(strtolower(trim($rombel->jabatan_id)), ['ketua', 'ketua ekskul', 'wakil ketua', 'sekretaris', 'bendahara', 'pengurus'])) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Cek apakah user memiliki izin untuk mengubah data ekskul (termasuk status kunci)
+     */
+    public function can_edit_ekskul($ekskul_id) {
+        $level = $this->session->userdata('level');
+        if ($level == 'administrator') {
+            return true; // Admin selalu bisa mengedit
+        }
+
+        $ekskul = $this->Ekskul_model->get_ekskul_by_id($ekskul_id)->row();
+        if (!$ekskul) return false;
+
+        // Jika ekskul dikunci oleh admin, hanya admin yang boleh mengedit
+        if (isset($ekskul->is_locked) && $ekskul->is_locked == '1') {
+            return false;
+        }
+
+        return $this->is_pembina_or_ketua($ekskul_id);
+    }
+
     public function detail($ekskul_id) {
         $ekskul = $this->Ekskul_model->get_ekskul_by_id($ekskul_id)->row();
         
@@ -107,15 +170,20 @@ class Ekskul extends CI_Controller {
         $this->db->order_by('tbl_siswa.nama', 'ASC');
         $all_siswa = $this->db->get()->result();
 
+        $is_pembina_or_ketua = $this->is_pembina_or_ketua($ekskul_id);
+        $can_edit = $this->can_edit_ekskul($ekskul_id);
+
         $data = array(
-            'ekskul'    => $ekskul,
-            'anggota'   => $this->Ekskul_model->get_anggota_by_ekskul($ekskul_id)->result(),
-            'prestasi'  => $this->Ekskul_model->get_prestasi_by_ekskul($ekskul_id)->result(),
-            'proker'    => $this->Ekskul_model->get_proker_by_ekskul($ekskul_id)->result(),
-            'anggaran'  => $this->Ekskul_model->get_anggaran_by_ekskul($ekskul_id)->result(),
-            'lpj'       => $this->Ekskul_model->get_lpj_by_ekskul($ekskul_id)->result(),
-            'pengurus'  => (object) $pengurus,
-            'all_siswa' => $all_siswa
+            'ekskul'              => $ekskul,
+            'anggota'             => $this->Ekskul_model->get_anggota_by_ekskul($ekskul_id)->result(),
+            'prestasi'            => $this->Ekskul_model->get_prestasi_by_ekskul($ekskul_id)->result(),
+            'proker'              => $this->Ekskul_model->get_proker_by_ekskul($ekskul_id)->result(),
+            'anggaran'            => $this->Ekskul_model->get_anggaran_by_ekskul($ekskul_id)->result(),
+            'lpj'                 => $this->Ekskul_model->get_lpj_by_ekskul($ekskul_id)->result(),
+            'pengurus'            => (object) $pengurus,
+            'all_siswa'           => $all_siswa,
+            'is_pembina_or_ketua' => $is_pembina_or_ketua,
+            'can_edit'            => $can_edit
         );
 
         $this->load->view('head', $data);
@@ -127,13 +195,13 @@ class Ekskul extends CI_Controller {
      * Edit Profil Ekskul (Banner, Logo, Deskripsi)
      */
     public function edit_profil_ekskul() {
-        $level = $this->session->userdata('level');
-        if ($level != 'administrator' && $level != 'guru') {
-            redirect('ekskul');
+        $ekskul_id = $this->input->post('ekskul_id');
+        if (!$this->can_edit_ekskul($ekskul_id)) {
+            $this->session->set_flashdata('error', 'Akses ditolak atau pengisian data ekskul sedang dikunci oleh Administrator.');
+            redirect('ekskul/detail/' . $ekskul_id);
             return;
         }
 
-        $ekskul_id = $this->input->post('ekskul_id');
         $ekskul_deskripsi = $this->input->post('ekskul_deskripsi');
         $deskripsi = $this->input->post('deskripsi');
 
@@ -211,13 +279,13 @@ class Ekskul extends CI_Controller {
      * Edit Struktur Organisasi Ekskul
      */
     public function edit_pengurus() {
-        $level = $this->session->userdata('level');
-        if ($level != 'administrator' && $level != 'guru') {
-            redirect('ekskul');
+        $ekskul_id = $this->input->post('ekskul_id');
+        if (!$this->can_edit_ekskul($ekskul_id)) {
+            $this->session->set_flashdata('error', 'Akses ditolak atau pengisian data ekskul sedang dikunci oleh Administrator.');
+            redirect('ekskul/detail/' . $ekskul_id);
             return;
         }
 
-        $ekskul_id = $this->input->post('ekskul_id');
         $ketua_nis = $this->input->post('ketua_nis');
         $wakil_nis = $this->input->post('wakil_nis');
         $sekretaris_nis = $this->input->post('sekretaris_nis');
@@ -232,6 +300,30 @@ class Ekskul extends CI_Controller {
 
         $this->db->where('ekskul_id', $ekskul_id);
         if ($this->db->update('tbl_ekskul', $data)) {
+            // Sinkronisasi status jabatan di tbl_ekskul_rombel
+            $roles_map = [
+                $ketua_nis => 'Ketua',
+                $wakil_nis => 'Wakil Ketua',
+                $sekretaris_nis => 'Sekretaris',
+                $bendahara_nis => 'Bendahara'
+            ];
+            foreach ($roles_map as $nis_val => $jabatan) {
+                if (!empty($nis_val)) {
+                    $cek_rombel = $this->db->get_where('tbl_ekskul_rombel', ['ekskul_id' => $ekskul_id, 'nis' => $nis_val])->row();
+                    if ($cek_rombel) {
+                        $this->db->where('ekskul_rombel_id', $cek_rombel->ekskul_rombel_id);
+                        $this->db->update('tbl_ekskul_rombel', ['jabatan_id' => $jabatan, 'status' => 'approved']);
+                    } else {
+                        $this->db->insert('tbl_ekskul_rombel', [
+                            'ekskul_id' => $ekskul_id,
+                            'nis' => $nis_val,
+                            'jabatan_id' => $jabatan,
+                            'status' => 'approved',
+                            'tanggal_daftar' => date('Y-m-d H:i:s')
+                        ]);
+                    }
+                }
+            }
             $this->session->set_flashdata('success', 'Struktur organisasi berhasil diperbarui!');
         } else {
             $this->session->set_flashdata('error', 'Gagal memperbarui struktur organisasi.');
@@ -241,12 +333,12 @@ class Ekskul extends CI_Controller {
     }
 
     /**
-     * Proses approve anggota ekskul oleh Pembina / Admin
+     * Proses approve anggota ekskul oleh Pembina / Admin / Ketua Ekskul
      */
     public function approve_anggota($ekskul_id, $nis) {
-        $level = $this->session->userdata('level');
-        if ($level != 'administrator' && $level != 'guru') {
-            redirect('ekskul');
+        if (!$this->can_edit_ekskul($ekskul_id)) {
+            $this->session->set_flashdata('error', 'Akses ditolak atau pengisian data ekskul sedang dikunci oleh Administrator.');
+            redirect('ekskul/detail/' . $ekskul_id);
             return;
         }
 
@@ -301,13 +393,13 @@ class Ekskul extends CI_Controller {
     }
 
     public function tambah_anggota() {
-        $level = $this->session->userdata('level');
-        if ($level != 'administrator' && $level != 'guru') {
-            redirect('ekskul');
+        $ekskul_id = $this->input->post('ekskul_id');
+        if (!$this->can_edit_ekskul($ekskul_id)) {
+            $this->session->set_flashdata('error', 'Akses ditolak atau pengisian data ekskul sedang dikunci oleh Administrator.');
+            redirect('ekskul/detail/' . $ekskul_id);
             return;
         }
 
-        $ekskul_id = $this->input->post('ekskul_id');
         $nis = $this->input->post('nis');
 
         if (empty($nis) || empty($ekskul_id)) {
@@ -343,9 +435,17 @@ class Ekskul extends CI_Controller {
      * Hapus (Keluarkan) Anggota Ekskul
      */
     public function hapus_anggota($ekskul_id, $nis) {
-        $level = $this->session->userdata('level');
-        if ($level != 'administrator' && $level != 'guru') {
-            redirect('ekskul');
+        if (!$this->can_edit_ekskul($ekskul_id)) {
+            $this->session->set_flashdata('error', 'Akses ditolak atau pengisian data ekskul sedang dikunci oleh Administrator.');
+            redirect('ekskul/detail/' . $ekskul_id);
+            return;
+        }
+
+        // Jangan biarkan Ketua Ekskul mengeluarkan dirinya sendiri jika sedang memimpin
+        $ekskul = $this->Ekskul_model->get_ekskul_by_id($ekskul_id)->row();
+        if ($this->session->userdata('level') == 'siswa' && $nis == $this->session->userdata('username') && $ekskul && $ekskul->ketua_nis == $nis) {
+            $this->session->set_flashdata('error', 'Ketua ekskul tidak dapat mengeluarkan dirinya sendiri.');
+            redirect('ekskul/detail/' . $ekskul_id);
             return;
         }
 
@@ -362,13 +462,13 @@ class Ekskul extends CI_Controller {
      * Tambah program kerja ekskul
      */
     public function tambah_proker() {
-        $level = $this->session->userdata('level');
-        if ($level != 'administrator' && $level != 'guru') {
-            redirect('ekskul');
+        $ekskul_id = $this->input->post('ekskul_id');
+        if (!$this->can_edit_ekskul($ekskul_id)) {
+            $this->session->set_flashdata('error', 'Akses ditolak atau pengisian data ekskul sedang dikunci oleh Administrator.');
+            redirect('ekskul/detail/' . $ekskul_id);
             return;
         }
 
-        $ekskul_id = $this->input->post('ekskul_id');
         $judul_proker = $this->input->post('judul_proker');
         $deskripsi = $this->input->post('deskripsi');
         $tanggal_pelaksanaan = $this->input->post('tanggal_pelaksanaan');
@@ -404,13 +504,13 @@ class Ekskul extends CI_Controller {
      * Edit program kerja ekskul
      */
     public function edit_proker() {
-        $level = $this->session->userdata('level');
-        if ($level != 'administrator' && $level != 'guru') {
-            redirect('ekskul');
+        $ekskul_id = $this->input->post('ekskul_id');
+        if (!$this->can_edit_ekskul($ekskul_id)) {
+            $this->session->set_flashdata('error', 'Akses ditolak atau pengisian data ekskul sedang dikunci oleh Administrator.');
+            redirect('ekskul/detail/' . $ekskul_id);
             return;
         }
 
-        $ekskul_id = $this->input->post('ekskul_id');
         $proker_id = $this->input->post('proker_id');
         $judul_proker = $this->input->post('judul_proker');
         $deskripsi = $this->input->post('deskripsi');
@@ -435,9 +535,9 @@ class Ekskul extends CI_Controller {
      * Hapus program kerja ekskul
      */
     public function hapus_proker($ekskul_id, $proker_id) {
-        $level = $this->session->userdata('level');
-        if ($level != 'administrator' && $level != 'guru') {
-            redirect('ekskul');
+        if (!$this->can_edit_ekskul($ekskul_id)) {
+            $this->session->set_flashdata('error', 'Akses ditolak atau pengisian data ekskul sedang dikunci oleh Administrator.');
+            redirect('ekskul/detail/' . $ekskul_id);
             return;
         }
 
@@ -454,13 +554,13 @@ class Ekskul extends CI_Controller {
      * Tambah pengajuan anggaran ekskul
      */
     public function tambah_anggaran() {
-        $level = $this->session->userdata('level');
-        if ($level != 'administrator' && $level != 'guru') {
-            redirect('ekskul');
+        $ekskul_id = $this->input->post('ekskul_id');
+        if (!$this->can_edit_ekskul($ekskul_id)) {
+            $this->session->set_flashdata('error', 'Akses ditolak atau pengisian data ekskul sedang dikunci oleh Administrator.');
+            redirect('ekskul/detail/' . $ekskul_id);
             return;
         }
 
-        $ekskul_id = $this->input->post('ekskul_id');
         $proker_id = $this->input->post('proker_id');
         $keterangan = $this->input->post('keterangan');
 
@@ -535,13 +635,13 @@ class Ekskul extends CI_Controller {
      * Edit pengajuan anggaran ekskul
      */
     public function edit_anggaran() {
-        $level = $this->session->userdata('level');
-        if ($level != 'administrator' && $level != 'guru') {
-            redirect('ekskul');
+        $ekskul_id = $this->input->post('ekskul_id');
+        if (!$this->can_edit_ekskul($ekskul_id)) {
+            $this->session->set_flashdata('error', 'Akses ditolak atau pengisian data ekskul sedang dikunci oleh Administrator.');
+            redirect('ekskul/detail/' . $ekskul_id);
             return;
         }
 
-        $ekskul_id = $this->input->post('ekskul_id');
         $anggaran_id = $this->input->post('anggaran_id');
         $proker_id = $this->input->post('proker_id');
         $keterangan = $this->input->post('keterangan');
@@ -601,9 +701,9 @@ class Ekskul extends CI_Controller {
      * Hapus pengajuan anggaran ekskul
      */
     public function hapus_anggaran($ekskul_id, $anggaran_id) {
-        $level = $this->session->userdata('level');
-        if ($level != 'administrator' && $level != 'guru') {
-            redirect('ekskul');
+        if (!$this->can_edit_ekskul($ekskul_id)) {
+            $this->session->set_flashdata('error', 'Akses ditolak atau pengisian data ekskul sedang dikunci oleh Administrator.');
+            redirect('ekskul/detail/' . $ekskul_id);
             return;
         }
 
@@ -620,9 +720,9 @@ class Ekskul extends CI_Controller {
      * Cetak dokumen fisik pengajuan anggaran (RAB)
      */
     public function cetak_anggaran($ekskul_id, $anggaran_id) {
-        $level = $this->session->userdata('level');
-        if ($level != 'administrator' && $level != 'guru') {
-            redirect('ekskul');
+        if (!$this->is_pembina_or_ketua($ekskul_id)) {
+            $this->session->set_flashdata('error', 'Akses ditolak.');
+            redirect('ekskul/detail/' . $ekskul_id);
             return;
         }
 
@@ -646,13 +746,13 @@ class Ekskul extends CI_Controller {
      * Tambah data LPJ
      */
     public function tambah_lpj() {
-        $level = $this->session->userdata('level');
-        if ($level != 'administrator' && $level != 'guru') {
-            redirect('ekskul');
+        $ekskul_id = $this->input->post('ekskul_id');
+        if (!$this->can_edit_ekskul($ekskul_id)) {
+            $this->session->set_flashdata('error', 'Akses ditolak atau pengisian data ekskul sedang dikunci oleh Administrator.');
+            redirect('ekskul/detail/' . $ekskul_id);
             return;
         }
 
-        $ekskul_id = $this->input->post('ekskul_id');
         $proker_id = $this->input->post('proker_id');
         $judul_laporan = $this->input->post('judul_laporan');
         $tanggal_laporan = $this->input->post('tanggal_laporan');
@@ -662,28 +762,61 @@ class Ekskul extends CI_Controller {
         $realisasi_anggaran = preg_replace("/[^0-9]/", "", $realisasi_anggaran_raw);
 
         $foto_kegiatan = NULL;
+        $uploaded_files = [];
         
         if (!empty($_FILES['foto_kegiatan']['name'])) {
-            $config['upload_path'] = './assets/img/ekskul/';
-            $config['allowed_types'] = 'gif|jpg|jpeg|png';
-            $config['max_size'] = 2048; // 2MB
-            $config['file_name'] = 'lpj_' . time();
-            
-            // Check if directory exists, if not create it
-            if (!is_dir($config['upload_path'])) {
-                mkdir($config['upload_path'], 0777, TRUE);
-            }
+            $is_multi = is_array($_FILES['foto_kegiatan']['name']);
+            $names = $is_multi ? array_filter($_FILES['foto_kegiatan']['name']) : array_filter([$_FILES['foto_kegiatan']['name']]);
+            $total_files = count($names);
 
-            $this->load->library('upload', $config);
-            $this->upload->initialize($config);
-
-            if ($this->upload->do_upload('foto_kegiatan')) {
-                $uploadData = $this->upload->data();
-                $foto_kegiatan = $uploadData['file_name'];
-            } else {
-                $this->session->set_flashdata('error', 'Gagal mengupload foto: ' . $this->upload->display_errors('',''));
+            if ($total_files > 6) {
+                $this->session->set_flashdata('error', 'Maksimal 6 foto/berkas per kegiatan.');
                 redirect('ekskul/detail/' . $ekskul_id);
                 return;
+            }
+
+            if ($total_files > 0) {
+                $upload_path = './assets/img/ekskul/';
+                if (!is_dir($upload_path)) {
+                    mkdir($upload_path, 0777, TRUE);
+                }
+
+                $this->load->library('upload');
+
+                $keys = $is_multi ? array_keys($_FILES['foto_kegiatan']['name']) : [0];
+                $idx = 0;
+                foreach ($keys as $k) {
+                    $orig_name = $is_multi ? $_FILES['foto_kegiatan']['name'][$k] : $_FILES['foto_kegiatan']['name'];
+                    if (empty($orig_name)) continue;
+
+                    $_FILES['single_lpj']['name']     = $is_multi ? $_FILES['foto_kegiatan']['name'][$k] : $_FILES['foto_kegiatan']['name'];
+                    $_FILES['single_lpj']['type']     = $is_multi ? $_FILES['foto_kegiatan']['type'][$k] : $_FILES['foto_kegiatan']['type'];
+                    $_FILES['single_lpj']['tmp_name'] = $is_multi ? $_FILES['foto_kegiatan']['tmp_name'][$k] : $_FILES['foto_kegiatan']['tmp_name'];
+                    $_FILES['single_lpj']['error']    = $is_multi ? $_FILES['foto_kegiatan']['error'][$k] : $_FILES['foto_kegiatan']['error'];
+                    $_FILES['single_lpj']['size']     = $is_multi ? $_FILES['foto_kegiatan']['size'][$k] : $_FILES['foto_kegiatan']['size'];
+
+                    $config = [
+                        'upload_path'   => $upload_path,
+                        'allowed_types' => 'gif|jpg|jpeg|png|pdf',
+                        'max_size'      => 10240, // 10MB
+                        'file_name'     => 'lpj_' . time() . '_' . $idx . '_' . rand(100, 999)
+                    ];
+
+                    $this->upload->initialize($config);
+                    if ($this->upload->do_upload('single_lpj')) {
+                        $upData = $this->upload->data();
+                        $uploaded_files[] = $upData['file_name'];
+                        $idx++;
+                    } else {
+                        $this->session->set_flashdata('error', 'Gagal mengupload berkas ' . htmlspecialchars($orig_name) . ': ' . $this->upload->display_errors('', ''));
+                        redirect('ekskul/detail/' . $ekskul_id);
+                        return;
+                    }
+                }
+
+                if (!empty($uploaded_files)) {
+                    $foto_kegiatan = json_encode($uploaded_files);
+                }
             }
         }
 
@@ -721,13 +854,13 @@ class Ekskul extends CI_Controller {
      * Edit data LPJ
      */
     public function edit_lpj() {
-        $level = $this->session->userdata('level');
-        if ($level != 'administrator' && $level != 'guru') {
-            redirect('ekskul');
+        $ekskul_id = $this->input->post('ekskul_id');
+        if (!$this->can_edit_ekskul($ekskul_id)) {
+            $this->session->set_flashdata('error', 'Akses ditolak atau pengisian data ekskul sedang dikunci oleh Administrator.');
+            redirect('ekskul/detail/' . $ekskul_id);
             return;
         }
 
-        $ekskul_id = $this->input->post('ekskul_id');
         $lpj_id = $this->input->post('lpj_id');
         $proker_id = $this->input->post('proker_id');
         $judul_laporan = $this->input->post('judul_laporan');
@@ -746,26 +879,59 @@ class Ekskul extends CI_Controller {
         ];
         
         if (!empty($_FILES['foto_kegiatan']['name'])) {
-            $config['upload_path'] = './assets/img/ekskul/';
-            $config['allowed_types'] = 'gif|jpg|jpeg|png';
-            $config['max_size'] = 2048; // 2MB
-            $config['file_name'] = 'lpj_' . time();
-            
-            // Check if directory exists, if not create it
-            if (!is_dir($config['upload_path'])) {
-                mkdir($config['upload_path'], 0777, TRUE);
-            }
+            $is_multi = is_array($_FILES['foto_kegiatan']['name']);
+            $names = $is_multi ? array_filter($_FILES['foto_kegiatan']['name']) : array_filter([$_FILES['foto_kegiatan']['name']]);
+            $total_files = count($names);
 
-            $this->load->library('upload', $config);
-            $this->upload->initialize($config);
-
-            if ($this->upload->do_upload('foto_kegiatan')) {
-                $uploadData = $this->upload->data();
-                $data['foto_kegiatan'] = $uploadData['file_name'];
-            } else {
-                $this->session->set_flashdata('error', 'Gagal mengupload foto: ' . $this->upload->display_errors('',''));
+            if ($total_files > 6) {
+                $this->session->set_flashdata('error', 'Maksimal 6 foto/berkas per kegiatan.');
                 redirect('ekskul/detail/' . $ekskul_id);
                 return;
+            }
+
+            if ($total_files > 0) {
+                $upload_path = './assets/img/ekskul/';
+                if (!is_dir($upload_path)) {
+                    mkdir($upload_path, 0777, TRUE);
+                }
+
+                $this->load->library('upload');
+                $uploaded_files = [];
+
+                $keys = $is_multi ? array_keys($_FILES['foto_kegiatan']['name']) : [0];
+                $idx = 0;
+                foreach ($keys as $k) {
+                    $orig_name = $is_multi ? $_FILES['foto_kegiatan']['name'][$k] : $_FILES['foto_kegiatan']['name'];
+                    if (empty($orig_name)) continue;
+
+                    $_FILES['single_lpj']['name']     = $is_multi ? $_FILES['foto_kegiatan']['name'][$k] : $_FILES['foto_kegiatan']['name'];
+                    $_FILES['single_lpj']['type']     = $is_multi ? $_FILES['foto_kegiatan']['type'][$k] : $_FILES['foto_kegiatan']['type'];
+                    $_FILES['single_lpj']['tmp_name'] = $is_multi ? $_FILES['foto_kegiatan']['tmp_name'][$k] : $_FILES['foto_kegiatan']['tmp_name'];
+                    $_FILES['single_lpj']['error']    = $is_multi ? $_FILES['foto_kegiatan']['error'][$k] : $_FILES['foto_kegiatan']['error'];
+                    $_FILES['single_lpj']['size']     = $is_multi ? $_FILES['foto_kegiatan']['size'][$k] : $_FILES['foto_kegiatan']['size'];
+
+                    $config = [
+                        'upload_path'   => $upload_path,
+                        'allowed_types' => 'gif|jpg|jpeg|png|pdf',
+                        'max_size'      => 10240, // 10MB
+                        'file_name'     => 'lpj_' . time() . '_' . $idx . '_' . rand(100, 999)
+                    ];
+
+                    $this->upload->initialize($config);
+                    if ($this->upload->do_upload('single_lpj')) {
+                        $upData = $this->upload->data();
+                        $uploaded_files[] = $upData['file_name'];
+                        $idx++;
+                    } else {
+                        $this->session->set_flashdata('error', 'Gagal mengupload berkas ' . htmlspecialchars($orig_name) . ': ' . $this->upload->display_errors('', ''));
+                        redirect('ekskul/detail/' . $ekskul_id);
+                        return;
+                    }
+                }
+
+                if (!empty($uploaded_files)) {
+                    $data['foto_kegiatan'] = json_encode($uploaded_files);
+                }
             }
         }
 
@@ -782,9 +948,9 @@ class Ekskul extends CI_Controller {
      * Hapus LPJ
      */
     public function hapus_lpj($ekskul_id, $lpj_id) {
-        $level = $this->session->userdata('level');
-        if ($level != 'administrator' && $level != 'guru') {
-            redirect('ekskul');
+        if (!$this->can_edit_ekskul($ekskul_id)) {
+            $this->session->set_flashdata('error', 'Akses ditolak atau pengisian data ekskul sedang dikunci oleh Administrator.');
+            redirect('ekskul/detail/' . $ekskul_id);
             return;
         }
 
@@ -911,6 +1077,8 @@ class Ekskul extends CI_Controller {
         $data = array(
             'ekskul_id' => $ekskul_id,
             'nis' => $username,
+            'jabatan_id' => 'Anggota',
+            'status' => 'approved',
             'tanggal_daftar' => date('Y-m-d H:i:s')
         );
 
@@ -1057,28 +1225,49 @@ class Ekskul extends CI_Controller {
     }
 
     /**
-     * Halaman monitoring absensi ekskul (untuk admin/guru)
+     * Halaman monitoring absensi ekskul (untuk admin/guru/ketua ekskul)
      */
     public function monitoring_absen($ekskul_id = null) {
         $level = $this->session->userdata('level');
-        if ($level != 'administrator' && $level != 'guru') {
+        $username = $this->session->userdata('username');
+        
+        $is_admin = ($level == 'administrator');
+        $is_guru = ($level == 'guru');
+        $is_siswa = ($level == 'siswa');
+
+        if (!$is_admin && !$is_guru && !$is_siswa) {
             redirect('ekskul');
             return;
         }
 
         $tanggal = $this->input->get('tanggal') ?: date('Y-m-d');
 
-        $guru_id = null;
-        if ($level == 'guru') {
-            $username = $this->session->userdata('username');
-            $guru = $this->db->get_where('tbl_guru', ['guru_nip' => $username])->row();
-            if ($guru) {
-                $guru_id = $guru->guru_id;
-            }
-        }
+        if ($is_siswa) {
+            // Ambil semua ekskul di mana siswa ini adalah ketua/wakil/sekretaris/bendahara atau pengurus
+            $this->db->distinct();
+            $this->db->select('e.*');
+            $this->db->from('tbl_ekskul e');
+            $this->db->join('tbl_ekskul_rombel r', 'r.ekskul_id = e.ekskul_id AND r.nis = ' . $this->db->escape($username) . ' AND r.status = "approved"', 'left');
+            $this->db->where("(e.ketua_nis = " . $this->db->escape($username) . " 
+                            OR e.wakil_nis = " . $this->db->escape($username) . " 
+                            OR e.sekretaris_nis = " . $this->db->escape($username) . " 
+                            OR e.bendahara_nis = " . $this->db->escape($username) . " 
+                            OR LOWER(TRIM(r.jabatan_id)) IN ('ketua', 'ketua ekskul', 'wakil ketua', 'sekretaris', 'bendahara', 'pengurus'))", NULL, FALSE);
+            $all_ekskul = $this->db->get()->result();
 
-        // Ambil semua ekskul sekali saja
-        $all_ekskul = $this->Ekskul_model->get_all_ekskul($guru_id)->result();
+            if (empty($all_ekskul)) {
+                $this->session->set_flashdata('error', 'Fitur absensi latihan hanya dapat diakses oleh Pembina atau Ketua/Pengurus Ekskul.');
+                redirect('ekskul/pendaftaran');
+                return;
+            }
+        } elseif ($is_guru) {
+            $guru = $this->db->get_where('tbl_guru', ['guru_nip' => $username])->row();
+            $guru_id = $guru ? $guru->guru_id : null;
+            $all_ekskul = $this->Ekskul_model->get_all_ekskul($guru_id)->result();
+        } else {
+            // Administrator
+            $all_ekskul = $this->Ekskul_model->get_all_ekskul()->result();
+        }
 
         // Jika ekskul_id tidak dipilih, ambil dari GET atau ekskul pertama
         $ekskul_id_get = $this->input->get('ekskul_id');
@@ -1129,10 +1318,10 @@ class Ekskul extends CI_Controller {
         $ekskul_id = $this->input->get('ekskul_id');
         $tanggal   = $this->input->get('tanggal') ?: date('Y-m-d');
 
-        if (!$ekskul_id) {
+        if (!$ekskul_id || !$this->is_pembina_or_ketua($ekskul_id)) {
             $this->output->set_content_type('application/json')->set_output(json_encode(array(
                 'success' => false,
-                'message' => 'Ekskul ID diperlukan'
+                'message' => 'Ekskul ID diperlukan atau akses ditolak'
             )));
             return;
         }
@@ -1155,21 +1344,21 @@ class Ekskul extends CI_Controller {
     // ================================================================
 
     /**
-     * Buka sesi absensi QR (hanya admin/guru)
+     * Buka sesi absensi QR (admin/guru/ketua ekskul)
      */
     public function buka_sesi() {
-        $level = $this->session->userdata('level');
-        if ($level != 'administrator' && $level != 'guru') {
-            redirect('ekskul');
-            return;
-        }
-
         $ekskul_id = $this->input->post('ekskul_id');
         $durasi    = (int) $this->input->post('durasi') ?: 30;
 
         if (!$ekskul_id) {
             $this->session->set_flashdata('error', 'Pilih ekskul terlebih dahulu!');
             redirect('ekskul/monitoring_absen');
+            return;
+        }
+
+        if (!$this->is_pembina_or_ketua($ekskul_id)) {
+            $this->session->set_flashdata('error', 'Akses ditolak!');
+            redirect('ekskul');
             return;
         }
 
@@ -1203,21 +1392,21 @@ class Ekskul extends CI_Controller {
     }
 
     /**
-     * Halaman tampil QR Code (untuk guru/admin)
+     * Halaman tampil QR Code (untuk guru/admin/ketua ekskul)
      */
     public function tampil_qr($raw_token) {
-        $level = $this->session->userdata('level');
-        if ($level != 'administrator' && $level != 'guru') {
-            redirect('ekskul');
-            return;
-        }
-
         $token_hash = hash('sha256', $raw_token);
         $sesi       = $this->Ekskul_model->get_sesi_by_token($token_hash);
 
         if (!$sesi) {
             $this->session->set_flashdata('error', 'Sesi tidak ditemukan!');
             redirect('ekskul/monitoring_absen');
+            return;
+        }
+
+        if (!$this->is_pembina_or_ketua($sesi->ekskul_id)) {
+            $this->session->set_flashdata('error', 'Akses ditolak!');
+            redirect('ekskul');
             return;
         }
 
@@ -1320,19 +1509,19 @@ class Ekskul extends CI_Controller {
     }
 
     /**
-     * Tutup sesi absensi (admin/guru)
+     * Tutup sesi absensi (admin/guru/ketua ekskul)
      */
     public function tutup_sesi($sesi_id) {
-        $level = $this->session->userdata('level');
-        if ($level != 'administrator' && $level != 'guru') {
-            redirect('ekskul');
-            return;
-        }
-
         $sesi = $this->Ekskul_model->get_sesi_by_id($sesi_id);
         if (!$sesi) {
             $this->session->set_flashdata('error', 'Sesi tidak ditemukan!');
             redirect('ekskul/monitoring_absen');
+            return;
+        }
+
+        if (!$this->is_pembina_or_ketua($sesi->ekskul_id)) {
+            $this->session->set_flashdata('error', 'Akses ditolak!');
+            redirect('ekskul');
             return;
         }
 
@@ -1345,17 +1534,10 @@ class Ekskul extends CI_Controller {
      * API: status sesi + daftar absen realtime (AJAX polling dari tampil_qr)
      */
     public function get_status_sesi() {
-        $level = $this->session->userdata('level');
-        if ($level != 'administrator' && $level != 'guru') {
-            $this->output->set_content_type('application/json')
-                ->set_output(json_encode(array('success' => false)));
-            return;
-        }
-
         $sesi_id = $this->input->get('sesi_id');
         $sesi    = $this->Ekskul_model->get_sesi_by_id($sesi_id);
 
-        if (!$sesi) {
+        if (!$sesi || !$this->is_pembina_or_ketua($sesi->ekskul_id)) {
             $this->output->set_content_type('application/json')
                 ->set_output(json_encode(array('success' => false)));
             return;
@@ -1507,12 +1689,11 @@ class Ekskul extends CI_Controller {
     }
 
     /**
-     * Tambah Prestasi Ekskul (Admin & Guru/Pembina only)
+     * Tambah Prestasi Ekskul (Admin, Guru/Pembina & Ketua Ekskul)
      */
     public function tambah_prestasi($ekskul_id) {
-        $level = $this->session->userdata('level');
-        if ($level != 'administrator' && $level != 'guru') {
-            $this->session->set_flashdata('error', 'Anda tidak memiliki akses untuk menambah prestasi!');
+        if (!$this->can_edit_ekskul($ekskul_id)) {
+            $this->session->set_flashdata('error', 'Akses ditolak atau pengisian data ekskul sedang dikunci oleh Administrator.');
             redirect('ekskul/detail/' . $ekskul_id);
             return;
         }
@@ -1543,16 +1724,9 @@ class Ekskul extends CI_Controller {
     }
 
     /**
-     * Hapus Prestasi Ekskul (Admin & Guru/Pembina only)
+     * Hapus Prestasi Ekskul (Admin, Guru/Pembina & Ketua Ekskul)
      */
     public function hapus_prestasi($prestasi_id) {
-        $level = $this->session->userdata('level');
-        if ($level != 'administrator' && $level != 'guru') {
-            $this->session->set_flashdata('error', 'Anda tidak memiliki akses untuk menghapus prestasi!');
-            redirect('ekskul');
-            return;
-        }
-
         $prestasi = $this->Ekskul_model->get_prestasi_by_id($prestasi_id)->row();
         if (!$prestasi) {
             $this->session->set_flashdata('error', 'Prestasi tidak ditemukan!');
@@ -1561,6 +1735,11 @@ class Ekskul extends CI_Controller {
         }
 
         $ekskul_id = $prestasi->ekskul_id;
+        if (!$this->can_edit_ekskul($ekskul_id)) {
+            $this->session->set_flashdata('error', 'Akses ditolak atau pengisian data ekskul sedang dikunci oleh Administrator.');
+            redirect('ekskul/detail/' . $ekskul_id);
+            return;
+        }
 
         if ($this->Ekskul_model->delete_prestasi($prestasi_id)) {
             $this->session->set_flashdata('success', 'Prestasi ekskul berhasil dihapus!');

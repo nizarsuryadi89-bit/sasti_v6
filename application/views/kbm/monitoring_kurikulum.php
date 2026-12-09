@@ -205,14 +205,23 @@
                                                         </div>
                                                         <div class="text-muted text-truncate" style="font-size: 0.75rem;">
                                                             <?= htmlspecialchars($j->guru_namalengkap ?? 'Guru Belum Diset') ?>
-                                                            <?php if (!empty($j->kbm_keterangan)): ?>
+                                                            <?php if (!empty($j->is_auto_absen)): ?>
+                                                                <span class="badge bg-success bg-opacity-10 text-success border border-success-subtle rounded-pill px-1.5 py-0.5 ms-1" style="font-size: 0.65rem;" title="<?= htmlspecialchars($j->kbm_keterangan ?? 'Hadir terverifikasi via input absensi kelas oleh guru') ?>">
+                                                                    <i class="bi bi-person-check-fill"></i> Absen Guru
+                                                                </span>
+                                                            <?php elseif (!empty($j->nama_reporter)): ?>
+                                                                <span class="text-muted extra-small ms-1" style="font-size: 0.68rem;" title="Dilaporkan oleh <?= htmlspecialchars($j->nama_reporter) ?>">
+                                                                    &bull; <?= htmlspecialchars($j->nama_reporter) ?>
+                                                                </span>
+                                                            <?php endif; ?>
+                                                            <?php if (!empty($j->kbm_keterangan) && empty($j->is_auto_absen)): ?>
                                                                 <span class="text-info" title="<?= htmlspecialchars($j->kbm_keterangan) ?>"><i class="bi bi-chat-quote-fill ms-1"></i></span>
                                                             <?php endif; ?>
                                                         </div>
                                                     </div>
                                                     <div class="flex-shrink-0">
                                                         <?php if ($st == 'masuk'): ?>
-                                                            <span class="badge bg-success text-white rounded-pill px-2 py-1" style="font-size: 0.72rem;">
+                                                            <span class="badge bg-success text-white rounded-pill px-2 py-1" style="font-size: 0.72rem;" title="<?= !empty($j->is_auto_absen) ? 'Terverifikasi hadir via input absensi guru' : 'Guru hadir di kelas' ?>">
                                                                 <i class="bi bi-check-circle-fill"></i> Masuk
                                                             </span>
                                                         <?php elseif ($st == 'ada_tugas'): ?>

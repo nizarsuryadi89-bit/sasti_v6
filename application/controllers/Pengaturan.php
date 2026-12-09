@@ -71,6 +71,11 @@ class Pengaturan extends CI_Controller {
         $data['available_roles'] = $available_roles;
 
         // 3. Data Menu & Submenu Navigasi
+        $this->_ensure_menu_user_access_columns();
+        if (is_file(APPPATH . 'libraries/Sarpras_access.php')) {
+            $this->load->library('Sarpras_access');
+            $this->sarpras_access->ensure_menu_registered();
+        }
         $this->db->order_by('urutan', 'ASC');
         $data['menus'] = $this->db->get('tbl_menu')->result();
         
@@ -80,6 +85,26 @@ class Pengaturan extends CI_Controller {
         $this->db->order_by('tbl_submenu.menu_id', 'ASC');
         $this->db->order_by('tbl_submenu.urutan', 'ASC');
         $data['submenus'] = $this->db->get()->result();
+
+        // Daftar akun perorangan (staf/guru/pengelola) untuk pilihan hak akses menu individual
+        $user_fields = $this->db->list_fields('users');
+        $has_user_nama = in_array('nama', $user_fields, true);
+        $nama_expr = $has_user_nama
+            ? "COALESCE(NULLIF(TRIM(g.guru_namalengkap), ''), NULLIF(TRIM(u.nama), ''), u.username)"
+            : "COALESCE(NULLIF(TRIM(g.guru_namalengkap), ''), u.username)";
+
+        $this->db->select("u.id, u.username, u.level, {$nama_expr} AS display_name", false);
+        $this->db->from('users u');
+        $this->db->join('tbl_guru g', 'g.guru_nip = u.username', 'left');
+        $this->db->where("LOWER(COALESCE(u.level, '')) NOT IN ('siswa', 'orangtua', 'ortu', 'wali')", null, false);
+        $this->db->order_by('display_name', 'ASC');
+        $data['akun_list'] = $this->db->get()->result();
+
+        $akun_map = [];
+        foreach ($data['akun_list'] as $ak) {
+            $akun_map[(int) $ak->id] = $ak;
+        }
+        $data['akun_map'] = $akun_map;
 
         // 4. Data Tahun Ajaran
         $this->db->order_by('tahun_id', 'DESC');
@@ -139,6 +164,14 @@ class Pengaturan extends CI_Controller {
         // Header context
         $data['level'] = $this->session->userdata('level');
         $data['is_walikelas'] = $this->session->userdata('is_walikelas') ?? false;
+
+        // 6. Data Riwayat WhatsApp Terkirim
+        $this->load->helper('wa');
+        ensure_tbl_wa_history($this);
+        $data['wa_history'] = $this->db->order_by('created_at', 'DESC')->limit(100)->get('tbl_wa_history')->result();
+        $data['wa_total_sukses'] = $this->db->where('status', 'sukses')->count_all_results('tbl_wa_history');
+        $data['wa_total_gagal'] = $this->db->where('status', 'gagal')->count_all_results('tbl_wa_history');
+        $data['wa_total_all'] = $this->db->count_all_results('tbl_wa_history');
 
         $this->load->view('head', $data);
         $this->load->view('pengaturan/index', $data);
@@ -283,16 +316,42 @@ class Pengaturan extends CI_Controller {
     // ==========================================
     // 3. SETTING MENU & SUBMENU
     // ==========================================
+    private function _ensure_menu_user_access_columns()
+    {
+        foreach (['tbl_menu', 'tbl_submenu'] as $table) {
+            if ($this->db->table_exists($table) && !$this->db->field_exists('akses_users', $table)) {
+                $this->db->query("ALTER TABLE {$table} ADD COLUMN akses_users TEXT NULL AFTER akses_role");
+            }
+        }
+    }
+
+    private function _sanitize_user_ids($raw)
+    {
+        if (!is_array($raw)) {
+            return '';
+        }
+        $ids = [];
+        foreach ($raw as $val) {
+            $id = (int) $val;
+            if ($id > 0) {
+                $ids[$id] = $id;
+            }
+        }
+        return !empty($ids) ? implode(',', array_values($ids)) : '';
+    }
+
     public function tambah_menu()
     {
+        $this->_ensure_menu_user_access_columns();
         $data = [
-            'kategori'   => $this->input->post('kategori', TRUE),
-            'title'      => $this->input->post('title', TRUE),
-            'icon'       => $this->input->post('icon', TRUE),
-            'url'        => $this->input->post('url', TRUE) ?: '#',
-            'akses_role' => is_array($this->input->post('akses_role')) ? implode(',', $this->input->post('akses_role')) : '',
-            'urutan'     => $this->input->post('urutan', TRUE) ?: 0,
-            'is_active'  => $this->input->post('is_active', TRUE) !== null ? 1 : 0
+            'kategori'    => $this->input->post('kategori', TRUE),
+            'title'       => $this->input->post('title', TRUE),
+            'icon'        => $this->input->post('icon', TRUE),
+            'url'         => $this->input->post('url', TRUE) ?: '#',
+            'akses_role'  => is_array($this->input->post('akses_role')) ? implode(',', $this->input->post('akses_role')) : '',
+            'akses_users' => $this->_sanitize_user_ids($this->input->post('akses_users')),
+            'urutan'      => $this->input->post('urutan', TRUE) ?: 0,
+            'is_active'   => $this->input->post('is_active', TRUE) !== null ? 1 : 0
         ];
         $this->db->insert('tbl_menu', $data);
         $this->session->set_flashdata('success', 'Menu utama berhasil ditambahkan!');
@@ -301,14 +360,16 @@ class Pengaturan extends CI_Controller {
 
     public function edit_menu($id)
     {
+        $this->_ensure_menu_user_access_columns();
         $data = [
-            'kategori'   => $this->input->post('kategori', TRUE),
-            'title'      => $this->input->post('title', TRUE),
-            'icon'       => $this->input->post('icon', TRUE),
-            'url'        => $this->input->post('url', TRUE) ?: '#',
-            'akses_role' => is_array($this->input->post('akses_role')) ? implode(',', $this->input->post('akses_role')) : '',
-            'urutan'     => $this->input->post('urutan', TRUE) ?: 0,
-            'is_active'  => $this->input->post('is_active', TRUE) !== null ? 1 : 0
+            'kategori'    => $this->input->post('kategori', TRUE),
+            'title'       => $this->input->post('title', TRUE),
+            'icon'        => $this->input->post('icon', TRUE),
+            'url'         => $this->input->post('url', TRUE) ?: '#',
+            'akses_role'  => is_array($this->input->post('akses_role')) ? implode(',', $this->input->post('akses_role')) : '',
+            'akses_users' => $this->_sanitize_user_ids($this->input->post('akses_users')),
+            'urutan'      => $this->input->post('urutan', TRUE) ?: 0,
+            'is_active'   => $this->input->post('is_active', TRUE) !== null ? 1 : 0
         ];
         $this->db->where('id', $id)->update('tbl_menu', $data);
         $this->session->set_flashdata('success', 'Menu utama berhasil diperbarui!');
@@ -326,12 +387,14 @@ class Pengaturan extends CI_Controller {
 
     public function tambah_submenu()
     {
+        $this->_ensure_menu_user_access_columns();
         $data = [
             'menu_id'          => $this->input->post('menu_id', TRUE),
             'kategori_submenu' => $this->input->post('kategori_submenu', TRUE),
             'title'            => $this->input->post('title', TRUE),
             'url'              => $this->input->post('url', TRUE),
             'akses_role'       => is_array($this->input->post('akses_role')) ? implode(',', $this->input->post('akses_role')) : '',
+            'akses_users'      => $this->_sanitize_user_ids($this->input->post('akses_users')),
             'urutan'           => $this->input->post('urutan', TRUE) ?: 0,
             'is_active'        => $this->input->post('is_active', TRUE) !== null ? 1 : 0
         ];
@@ -342,12 +405,14 @@ class Pengaturan extends CI_Controller {
 
     public function edit_submenu($id)
     {
+        $this->_ensure_menu_user_access_columns();
         $data = [
             'menu_id'          => $this->input->post('menu_id', TRUE),
             'kategori_submenu' => $this->input->post('kategori_submenu', TRUE),
             'title'            => $this->input->post('title', TRUE),
             'url'              => $this->input->post('url', TRUE),
             'akses_role'       => is_array($this->input->post('akses_role')) ? implode(',', $this->input->post('akses_role')) : '',
+            'akses_users'      => $this->_sanitize_user_ids($this->input->post('akses_users')),
             'urutan'           => $this->input->post('urutan', TRUE) ?: 0,
             'is_active'        => $this->input->post('is_active', TRUE) !== null ? 1 : 0
         ];
@@ -463,5 +528,69 @@ class Pengaturan extends CI_Controller {
 
         $this->session->set_flashdata('success', 'Cache sistem dan temporary file berhasil dibersihkan!');
         redirect('pengaturan?tab=halaman');
+    }
+
+    // ==========================================
+    // 5. SETTING WHATSAPP GATEWAY (FONNTE)
+    // ==========================================
+    public function update_wa_settings()
+    {
+        $data = [
+            'wa_token'  => trim($this->input->post('wa_token', TRUE) ?: ''),
+            'wa_status' => $this->input->post('wa_status', TRUE) ?: 'aktif',
+            'wa_sender' => trim($this->input->post('wa_sender', TRUE) ?: '')
+        ];
+
+        $update = $this->Sekolah_model->update_sekolah($data);
+
+        if ($update) {
+            $this->session->set_flashdata('success', 'Pengaturan WhatsApp Gateway berhasil disimpan!');
+        } else {
+            $this->session->set_flashdata('error', 'Gagal menyimpan pengaturan WhatsApp Gateway.');
+        }
+
+        redirect('pengaturan?tab=wa');
+    }
+
+    public function test_send_wa()
+    {
+        if (!$this->input->is_ajax_request()) {
+            exit('No direct script access allowed');
+        }
+
+        $target = $this->input->post('target_no', TRUE);
+        $token = trim($this->input->post('wa_token', TRUE) ?: '');
+
+        if (empty($target)) {
+            echo json_encode(['status' => false, 'message' => 'Nomor WhatsApp tujuan wajib diisi.']);
+            return;
+        }
+
+        $this->load->helper('wa');
+        $sekolah_data = $this->Sekolah_model->get_sekolah_data()->row();
+        $nama_sekolah = $sekolah_data->sekolah ?? 'SMAN 4 Tasikmalaya';
+        $waktu = date('d-m-Y H:i:s');
+        $pesan = "Halo! Ini adalah *Pesan Uji Coba WhatsApp Gateway*\n\n"
+               . "🏫 *Sistem SASTI - {$nama_sekolah}*\n"
+               . "⏱️ Waktu Tes: {$waktu}\n"
+               . "✅ Integrasi Fonnte API Berhasil Terhubung!\n\n"
+               . "_Pesan otomatis pengujian sistem ERP SASTI v6_";
+
+        $res = send_wa($target, $pesan, !empty($token) ? $token : null, 'Uji Coba Pengaturan');
+        echo json_encode($res);
+    }
+
+    public function hapus_wa_history($id)
+    {
+        $this->db->where('id', $id)->delete('tbl_wa_history');
+        $this->session->set_flashdata('success', 'Catatan riwayat WA berhasil dihapus.');
+        redirect('pengaturan?tab=wa');
+    }
+
+    public function clear_wa_history()
+    {
+        $this->db->truncate('tbl_wa_history');
+        $this->session->set_flashdata('success', 'Seluruh riwayat pengiriman WA berhasil dibersihkan.');
+        redirect('pengaturan?tab=wa');
     }
 }

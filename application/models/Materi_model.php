@@ -3,10 +3,55 @@ defined('BASEPATH') OR exit('No direct script access allowed');
 
 class Materi_model extends CI_Model {
 
+    public function __construct() {
+        parent::__construct();
+        $this->ensure_schema();
+    }
+
+    private function ensure_schema() {
+        $fields_to_add = [];
+        if (!$this->db->field_exists('tipe_materi', 'tbl_materi')) {
+            $fields_to_add['tipe_materi'] = [
+                'type' => 'VARCHAR',
+                'constraint' => 30,
+                'default' => 'dokumen',
+                'null' => true
+            ];
+        }
+        if (!$this->db->field_exists('jenis_lab', 'tbl_materi')) {
+            $fields_to_add['jenis_lab'] = [
+                'type' => 'VARCHAR',
+                'constraint' => 50,
+                'null' => true,
+                'default' => null
+            ];
+        }
+        if (!$this->db->field_exists('lab_url', 'tbl_materi')) {
+            $fields_to_add['lab_url'] = [
+                'type' => 'TEXT',
+                'null' => true
+            ];
+        }
+        if (!$this->db->field_exists('konten_interaktif', 'tbl_materi')) {
+            $fields_to_add['konten_interaktif'] = [
+                'type' => 'LONGTEXT',
+                'null' => true
+            ];
+        }
+        if (!empty($fields_to_add)) {
+            $this->load->dbforge();
+            $this->dbforge->add_column('tbl_materi', $fields_to_add);
+        }
+    }
+
     public function get_materi_by_jadwal($jadwal_id, $status = null) {
         $this->db->select('tbl_materi.*, (SELECT COUNT(*) FROM tbl_materi_respon WHERE tbl_materi_respon.materi_id = tbl_materi.id) as total_respon');
         $this->db->from('tbl_materi');
-        $this->db->where('tbl_materi.jadwal_id', $jadwal_id);
+        if (is_array($jadwal_id)) {
+            $this->db->where_in('tbl_materi.jadwal_id', $jadwal_id);
+        } else {
+            $this->db->where('tbl_materi.jadwal_id', $jadwal_id);
+        }
         if ($status !== null) {
             $this->db->where('tbl_materi.status', $status);
         }
@@ -65,11 +110,11 @@ class Materi_model extends CI_Model {
     }
 
     public function get_all_respon_by_materi($materi_id) {
-        $this->db->select('tbl_materi_respon.*, tbl_siswa.nama, tbl_siswa.foto, tbl_rombel.rombel_nama as kelas, g.nama_kelompok');
+        $this->db->select('tbl_materi_respon.*, COALESCE(tbl_siswa.nama, tbl_materi_respon.siswa_nim) as nama, tbl_siswa.foto, COALESCE(tbl_rombel.rombel_nama, "Simulasi Guru") as kelas, g.nama_kelompok');
         $this->db->from('tbl_materi_respon');
-        $this->db->join('tbl_siswa', 'tbl_materi_respon.siswa_nim = tbl_siswa.nim');
-        $this->db->join('tbl_rombel', 'tbl_siswa.rombel_id = tbl_rombel.rombel_id');
-        $this->db->join('tbl_materi m', 'tbl_materi_respon.materi_id = m.id');
+        $this->db->join('tbl_siswa', 'tbl_materi_respon.siswa_nim = tbl_siswa.nim', 'left');
+        $this->db->join('tbl_rombel', 'tbl_siswa.rombel_id = tbl_rombel.rombel_id', 'left');
+        $this->db->join('tbl_materi m', 'tbl_materi_respon.materi_id = m.id', 'left');
         $this->db->join(
             '(SELECT ks.siswa_nim, k.jadwal_id, MAX(k.nama_kelompok) AS nama_kelompok
               FROM tbl_kelompok_siswa ks

@@ -152,13 +152,38 @@ class Nilai extends CI_Controller
 
         $file = $_FILES['file_csv']['tmp_name'];
         $handle = fopen($file, "r");
+        if (!$handle) {
+            $this->session->set_flashdata('error', 'File CSV tidak dapat dibaca.');
+            redirect('nilai');
+            return;
+        }
 
-        // Read header
-        $header = fgetcsv($handle, 1000, ",");
-        if (!$header) {
+        // Deteksi otomatis delimiter (koma, titik koma, atau tab) & bersihkan UTF-8 BOM
+        $first_line = fgets($handle);
+        if ($first_line === false) {
+            fclose($handle);
             $this->session->set_flashdata('error', 'CSV kosong atau format tidak valid.');
             redirect('nilai');
+            return;
         }
+        $first_line = preg_replace('/^\xEF\xBB\xBF/', '', $first_line);
+        $delimiter = ',';
+        if (substr_count($first_line, ';') > substr_count($first_line, ',')) {
+            $delimiter = ';';
+        } elseif (substr_count($first_line, "\t") > substr_count($first_line, ',')) {
+            $delimiter = "\t";
+        }
+        rewind($handle);
+
+        // Read header
+        $header = fgetcsv($handle, 4096, $delimiter);
+        if (!$header || count($header) < 3) {
+            fclose($handle);
+            $this->session->set_flashdata('error', 'CSV kosong atau format kolom tidak valid.');
+            redirect('nilai');
+            return;
+        }
+        $header[0] = preg_replace('/^\xEF\xBB\xBF/', '', (string) $header[0]);
 
         $count = 0;
         $subjects = [
@@ -186,19 +211,22 @@ class Nilai extends CI_Controller
             'geo'
         ];
 
-        while (($data = fgetcsv($handle, 1000, ",")) !== FALSE) {
-            $nim = $data[0];
-            if (!$nim)
+        while (($data = fgetcsv($handle, 4096, $delimiter)) !== FALSE) {
+            $nim = trim((string) ($data[0] ?? ''));
+            if ($nim === '') {
                 continue;
+            }
 
             $update_data = [];
             foreach ($header as $idx => $col_name) {
-                if ($idx < 2)
+                if ($idx < 2) {
                     continue; // Skip nim, nama
+                }
 
-                $col_name = strtolower(trim($col_name));
+                $col_name = strtolower(trim((string) $col_name));
                 if (in_array($col_name, $subjects)) {
-                    $grade = isset($data[$idx]) ? (float) $data[$idx] : 0;
+                    $raw_val = str_replace(',', '.', trim((string) ($data[$idx] ?? '')));
+                    $grade = is_numeric($raw_val) ? (float) $raw_val : 0;
                     if ($grade > 0) {
                         $update_data[$col_name . '_' . $semester] = $grade;
                     }

@@ -366,11 +366,13 @@
                                         </div>
                                     </div>
                                     <?php endforeach; endif; ?>
+                                    <?php if (!empty($sarpras_role_options) && is_file(VIEWPATH . 'sarpras/partials/role_options.php')): ?>
                                     <?php $this->load->view('sarpras/partials/role_options', [
                                         'sarpras_role_options' => $sarpras_role_options,
                                         'sarpras_selected_roles' => [],
                                         'sarpras_role_prefix' => 'add-sarpras'
                                     ]); ?>
+                                    <?php endif; ?>
                                 </div>
                             </div>
                         </div>
@@ -692,11 +694,13 @@
                                             </div>
                                         </div>
                                         <?php endforeach; endif; ?>
+                                        <?php if (!empty($sarpras_role_options) && is_file(VIEWPATH . 'sarpras/partials/role_options.php')): ?>
                                         <?php $this->load->view('sarpras/partials/role_options', [
                                             'sarpras_role_options' => $sarpras_role_options,
                                             'sarpras_selected_roles' => $user->roles,
                                             'sarpras_role_prefix' => 'edit-sarpras-' . (int) $user->id
                                         ]); ?>
+                                        <?php endif; ?>
                                     </div>
                                 </div>
 

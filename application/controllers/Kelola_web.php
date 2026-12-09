@@ -53,8 +53,6 @@ class Kelola_web extends CI_Controller
         $data['total_fasilitas'] = count($this->Web_model->get_all_fasilitas());
         $data['total_prestasi'] = count($this->Web_model->get_all_prestasi());
         $data['total_video'] = count($this->Web_model->get_all_videos());
-        $data['total_komentar'] = $this->Web_model->count_komentar();
-        $data['total_komentar_pending'] = $this->Web_model->count_pending_komentar();
         $data['berita_terbaru'] = $this->Web_model->get_berita(5);
         $data['banners'] = $this->Web_model->get_all_banners();
 
@@ -527,11 +525,18 @@ class Kelola_web extends CI_Controller
     public function simpan_prestasi()
     {
         $id = $this->input->post('id');
+        $tgl_pelaksanaan = $this->input->post('tanggal_pelaksanaan', TRUE);
+        $tahun = $this->input->post('tahun', TRUE);
+        if (empty($tahun) && !empty($tgl_pelaksanaan)) {
+            $tahun = date('Y', strtotime($tgl_pelaksanaan));
+        }
+
         $data_pres = [
             'judul_prestasi' => $this->input->post('judul_prestasi', TRUE),
             'peraih' => $this->input->post('peraih', TRUE),
             'tingkat' => $this->input->post('tingkat', TRUE),
-            'tahun' => $this->input->post('tahun', TRUE),
+            'tahun' => $tahun ?: date('Y'),
+            'tanggal_pelaksanaan' => !empty($tgl_pelaksanaan) ? $tgl_pelaksanaan : NULL,
             'kategori' => $this->input->post('kategori', TRUE) ?: 'Non-Akademik',
             'deskripsi' => $this->input->post('deskripsi', TRUE),
             'urutan' => $this->input->post('urutan', TRUE) ?: 1,
@@ -620,103 +625,5 @@ class Kelola_web extends CI_Controller
         $this->Web_model->delete_video($id);
         $this->session->set_flashdata('success', 'Video berhasil dihapus!');
         redirect('kelola_web/video');
-    }
-
-    // ==========================================
-    // 9. MODERASI & KELOLA KOMENTAR BERITA
-    // ==========================================
-    public function komentar($status = 'all')
-    {
-        $status_get = $this->input->get('status', TRUE);
-        if (!empty($status_get)) {
-            $status = $status_get;
-        }
-
-        $berita_id = $this->input->get('berita_id', TRUE);
-        $berita_id = !empty($berita_id) ? (int)$berita_id : null;
-
-        $data['title'] = 'Moderasi & Kelola Komentar Berita';
-        $data['current_status'] = $status;
-        $data['berita_id'] = $berita_id;
-
-        $data['selected_berita'] = $berita_id ? $this->Web_model->get_berita_by_id($berita_id) : null;
-        $data['komentar_list'] = $this->Web_model->get_all_komentar($status, $berita_id);
-
-        // Hitung total untuk badge tab
-        $data['count_all'] = $this->Web_model->count_komentar('all', $berita_id);
-        $data['count_pending'] = $this->Web_model->count_komentar('pending', $berita_id);
-        $data['count_approved'] = $this->Web_model->count_komentar('approved', $berita_id);
-        $data['count_rejected'] = $this->Web_model->count_komentar('rejected', $berita_id);
-
-        $this->load->view('head', $data);
-        $this->load->view('kelola_web/komentar', $data);
-        $this->load->view('footer');
-    }
-
-    public function approve_komentar($id)
-    {
-        $admin_user = $this->session->userdata('nama') ?: $this->session->userdata('username') ?: 'Admin';
-        $this->Web_model->update_status_komentar((int)$id, 'approved', $admin_user);
-        $this->session->set_flashdata('success', 'Komentar berhasil disetujui (Approved) dan sudah tayang di website publik!');
-
-        $referer = $this->input->server('HTTP_REFERER');
-        redirect($referer ? $referer : 'kelola_web/komentar');
-    }
-
-    public function reject_komentar($id)
-    {
-        $admin_user = $this->session->userdata('nama') ?: $this->session->userdata('username') ?: 'Admin';
-        $this->Web_model->update_status_komentar((int)$id, 'rejected', $admin_user);
-        $this->session->set_flashdata('success', 'Komentar berhasil ditolak (Rejected) dan tidak akan ditampilkan.');
-
-        $referer = $this->input->server('HTTP_REFERER');
-        redirect($referer ? $referer : 'kelola_web/komentar');
-    }
-
-    public function hapus_komentar($id)
-    {
-        $this->Web_model->delete_komentar((int)$id);
-        $this->session->set_flashdata('success', 'Komentar berhasil dihapus secara permanen.');
-
-        $referer = $this->input->server('HTTP_REFERER');
-        redirect($referer ? $referer : 'kelola_web/komentar');
-    }
-
-    public function bulk_komentar()
-    {
-        $aksi = $this->input->post('bulk_action', TRUE);
-        $ids = $this->input->post('komentar_ids');
-
-        if (empty($ids) || !is_array($ids)) {
-            $this->session->set_flashdata('error', 'Pilih minimal satu komentar terlebih dahulu dengan mencentang kotak checkbox.');
-            $referer = $this->input->server('HTTP_REFERER');
-            redirect($referer ? $referer : 'kelola_web/komentar');
-            return;
-        }
-
-        $admin_user = $this->session->userdata('nama') ?: $this->session->userdata('username') ?: 'Admin';
-        $count = count($ids);
-
-        if ($aksi === 'approve') {
-            foreach ($ids as $id) {
-                $this->Web_model->update_status_komentar((int)$id, 'approved', $admin_user);
-            }
-            $this->session->set_flashdata('success', "Sebanyak {$count} komentar berhasil disetujui (Approved)!");
-        } elseif ($aksi === 'reject') {
-            foreach ($ids as $id) {
-                $this->Web_model->update_status_komentar((int)$id, 'rejected', $admin_user);
-            }
-            $this->session->set_flashdata('success', "Sebanyak {$count} komentar berhasil ditolak (Rejected)!");
-        } elseif ($aksi === 'hapus') {
-            foreach ($ids as $id) {
-                $this->Web_model->delete_komentar((int)$id);
-            }
-            $this->session->set_flashdata('success', "Sebanyak {$count} komentar berhasil dihapus permanen!");
-        } else {
-            $this->session->set_flashdata('error', 'Aksi massal tidak valid.');
-        }
-
-        $referer = $this->input->server('HTTP_REFERER');
-        redirect($referer ? $referer : 'kelola_web/komentar');
     }
 }

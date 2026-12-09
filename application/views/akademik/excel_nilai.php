@@ -10,12 +10,14 @@
     </style>
 </head>
 <body>
+    <?php $kkm = isset($info['kkm']) && (int) $info['kkm'] >= 0 ? (int) $info['kkm'] : 75; ?>
     <h3>REKAP NILAI SISWA - SASTI v5</h3>
     <table>
         <tr><td>Mata Pelajaran</td><td>: <?= $info['mapel'] ?></td></tr>
         <tr><td>Kelas</td><td>: <?= $info['rombel'] ?></td></tr>
         <tr><td>Guru Pengampu</td><td>: <?= $info['nama_guru'] ?></td></tr>
         <tr><td>Materi/Topik</td><td>: <?= $info['topik_rekap'] ?: '-' ?></td></tr>
+        <tr><td>KKM</td><td>: <?= $kkm ?></td></tr>
         <tr><td>Tanggal Export</td><td>: <?= date('d/m/Y H:i') ?></td></tr>
     </table>
     <br>
@@ -94,9 +96,9 @@
                 $score_for_desc = ($desc_source == 'uts') ? $nr_uts : $na;
 
                 $deskripsi = "";
-                if ($score_for_desc >= 85) {
+                if ($score_for_desc >= max(85, $kkm)) {
                     $deskripsi = "Sangat Baik secara keseluruhan, utamanya dalam menguasai" . $topik . ".";
-                } elseif ($score_for_desc >= 75) {
+                } elseif ($score_for_desc >= $kkm) {
                     $deskripsi = "Menunjukkan pemahaman yang Baik secara umum, tetapi masih memerlukan sedikit ketelitian" . $topik . ".";
                 } elseif ($score_for_desc > 0) {
                     $deskripsi = "Perlu bimbingan dan pendampingan khusus (Remedial)" . $topik . ".";

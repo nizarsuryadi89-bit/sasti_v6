@@ -19,7 +19,7 @@ class Sarpras_ruangan_model extends Sarpras_model
         'ar.id AS area_id, ar.kode_area, ar.nama_area, ar.status AS status_area, ar.sekolah_id, s.sekolah AS nama_sekolah',
         'pj.guru_namalengkap AS nama_penanggung_jawab, pj.guru_nip AS nip_penanggung_jawab, pj.status AS status_penanggung_jawab'
     ];
-    protected $counts = ['(SELECT COUNT(*) FROM sarpras_aset a WHERE a.ruangan_id = r.id) AS jumlah_aset'];
+    protected $counts = [];
     protected $filters = [
         'lantai_id' => ['r.lantai_id', 'id'], 'gedung_id' => ['g.id', 'id'],
         'area_id' => ['ar.id', 'id'], 'sekolah_id' => ['ar.sekolah_id', 'signed_id'],
@@ -33,13 +33,21 @@ class Sarpras_ruangan_model extends Sarpras_model
     protected $codeColumn = 'kode_ruangan';
     protected $dependencies = [['sarpras_aset', 'ruangan_id'], ['sarpras_mutasi', 'ruangan_asal_id'], ['sarpras_mutasi', 'ruangan_tujuan_id']];
 
+    public function __construct()
+    {
+        parent::__construct();
+        $quantity = $this->asset_quantity_expression('a');
+        $this->counts = ['(SELECT COALESCE(SUM(' . $quantity . '), 0) FROM sarpras_aset a WHERE a.ruangan_id = r.id) AS jumlah_aset'];
+    }
+
     /** Seluruh kondisi dikembalikan, termasuk kondisi dengan jumlah nol. */
     public function get_condition_summary($id)
     {
         $id = $this->valid_id($id);
+        $quantity = $this->asset_quantity_expression('a');
         $this->db->reset_query();
-        $result = $this->db->select('kondisi, COUNT(*) AS jumlah', false)
-            ->from('sarpras_aset')->where('ruangan_id', $id)->group_by('kondisi')->get();
+        $result = $this->db->select('a.kondisi, SUM(' . $quantity . ') AS jumlah', false)
+            ->from('sarpras_aset a')->where('a.ruangan_id', $id)->group_by('a.kondisi')->get();
         $summary = array_fill_keys(self::KONDISI, 0);
         foreach ($this->rows($result) as $row) {
             $summary[$row['kondisi']] = (int) $row['jumlah'];

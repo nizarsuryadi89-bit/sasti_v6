@@ -136,6 +136,11 @@ abstract class Sarpras_model extends CI_Model
         }
     }
 
+    protected function asset_quantity_expression($alias = 'a')
+    {
+        return $this->db->field_exists('jumlah', 'sarpras_aset') ? $alias . '.jumlah' : '1';
+    }
+
     protected function validate_filters(array $filters)
     {
         $validated = [];

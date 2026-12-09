@@ -251,13 +251,15 @@ class Mobile extends CI_Controller
 
                 // Administrator check
                 if (in_array($user->level, ['admin', 'administrator', 'superadmin']) && !in_array('administrator', $roles)) {
-                    array_unshift($roles, 'administrator');
+                    $roles[] = 'administrator';
                 }
 
-                // Guru umum check
+                // Guru umum check (prioritaskan guru_umum di posisi paling pertama untuk akun guru)
                 if (!in_array('guru_umum', $roles)) {
                     $roles[] = 'guru_umum';
                 }
+                $roles = array_diff($roles, ['guru_umum', 'guru']);
+                array_unshift($roles, 'guru_umum');
             } else {
                 if (in_array($user->level, ['admin', 'administrator', 'superadmin']) && !in_array('administrator', $roles)) {
                     $roles[] = 'administrator';
@@ -370,6 +372,40 @@ class Mobile extends CI_Controller
         }
 
         return $payload;
+    }
+
+    private function _is_guru_or_admin($payload)
+    {
+        if (!$payload) return false;
+        $allowed = ['guru', 'administrator', 'admin', 'superadmin'];
+        if (isset($payload->level) && in_array(strtolower($payload->level), $allowed)) {
+            return true;
+        }
+        if (isset($payload->current_role) && in_array(strtolower($payload->current_role), ['guru', 'guru_umum', 'walikelas', 'bk', 'administrator', 'admin', 'superadmin', 'piket', 'kurikulum', 'sarpras', 'pembina'])) {
+            return true;
+        }
+        if (!empty($payload->roles) && is_array($payload->roles)) {
+            $roles_lower = array_map('strtolower', $payload->roles);
+            if (array_intersect($roles_lower, ['guru', 'guru_umum', 'walikelas', 'bk', 'administrator', 'admin', 'superadmin', 'piket', 'kurikulum', 'sarpras', 'pembina'])) {
+                return true;
+            }
+        }
+        if (!empty($payload->username)) {
+            $is_guru = $this->db->get_where('tbl_guru', ['guru_nip' => $payload->username])->num_rows() > 0;
+            if ($is_guru) return true;
+        }
+        return false;
+    }
+
+    private function _is_siswa($payload)
+    {
+        if (!$payload) return false;
+        if (isset($payload->level) && strtolower($payload->level) === 'siswa') return true;
+        if (isset($payload->current_role) && strtolower($payload->current_role) === 'siswa') return true;
+        if (!empty($payload->username)) {
+            return $this->db->get_where('tbl_siswa', ['nim' => $payload->username])->num_rows() > 0;
+        }
+        return false;
     }
 
     public function dashboard()
@@ -999,7 +1035,7 @@ class Mobile extends CI_Controller
         $username = $payload->username;
         $level = $payload->level;
 
-        if (!in_array($level, ['guru', 'administrator', 'admin', 'superadmin'])) {
+        if (!$this->_is_guru_or_admin($payload)) {
             $this->_response(['success' => false, 'message' => 'Hanya guru yang dapat mengakses daftar Mapel'], 403);
         }
 
@@ -2285,7 +2321,7 @@ class Mobile extends CI_Controller
                 $pesan .= "Terima kasih atas dukungan Bapak/Ibu. Mari kita terus motivasi ananda untuk berprestasi lebih baik lagi.\n\n";
                 $pesan .= "Hormat kami,\nSMAN 4 Tasikmalaya";
 
-                send_wa($siswa->no_hp_ortu, $pesan);
+                send_wa($siswa->no_hp_ortu, $pesan, null, 'Mobile Reward');
             }
 
             $this->_response(['success' => true, 'message' => 'Reward berhasil disimpan'], 200);
@@ -2351,7 +2387,7 @@ class Mobile extends CI_Controller
                 $pesan .= "Mohon bantuan Bapak/Ibu untuk memberikan bimbingan kepada ananda di rumah.\n\n";
                 $pesan .= "Hormat kami,\nBimbingan Konseling (BK) SMAN 4 Tasikmalaya";
 
-                send_wa($siswa->no_hp_ortu, $pesan);
+                send_wa($siswa->no_hp_ortu, $pesan, null, 'Mobile Reward');
             }
 
             $this->_response(['success' => true, 'message' => 'Kasus berhasil disimpan'], 200);
@@ -2394,7 +2430,10 @@ class Mobile extends CI_Controller
             $this->_response(['success' => true]);
         }
         $payload = $this->_check_token();
-        if (!in_array($payload->level, ['guru', 'siswa', 'administrator', 'admin', 'superadmin'])) {
+        $is_guru = $this->_is_guru_or_admin($payload);
+        $is_siswa = $this->_is_siswa($payload);
+
+        if (!$is_guru && !$is_siswa) {
             $this->_response(['success' => false, 'message' => 'Hanya guru atau siswa yang dapat mengakses kuis'], 403);
             return;
         }
@@ -2412,7 +2451,7 @@ class Mobile extends CI_Controller
             $this->db->where('jadwal_id', $jadwal_id);
         }
 
-        if ($payload->level == 'siswa') {
+        if ($is_siswa && !$is_guru) {
             date_default_timezone_set('Asia/Jakarta');
             $now = date('Y-m-d H:i:s');
 
@@ -2428,7 +2467,7 @@ class Mobile extends CI_Controller
         $this->db->order_by('created_at', 'DESC');
         $kuis = $this->db->get('tbl_kuis')->result();
 
-        if ($payload->level == 'siswa') {
+        if ($is_siswa && !$is_guru) {
             $this->load->model('Kuis_model');
             foreach ($kuis as &$k) {
                 $status = $this->Kuis_model->check_siswa_quiz_status($k->id, $payload->id);
@@ -2448,7 +2487,7 @@ class Mobile extends CI_Controller
             $this->_response(['success' => true]);
         }
         $payload = $this->_check_token();
-        if (!in_array($payload->level, ['guru', 'administrator', 'admin', 'superadmin'])) {
+        if (!$this->_is_guru_or_admin($payload)) {
             $this->_response(['success' => false, 'message' => 'Hanya guru yang dapat mengubah pengaturan'], 403);
             return;
         }
@@ -2485,7 +2524,7 @@ class Mobile extends CI_Controller
             $this->_response(['success' => true]);
         }
         $payload = $this->_check_token();
-        if (!in_array($payload->level, ['guru', 'administrator', 'admin', 'superadmin'])) {
+        if (!$this->_is_guru_or_admin($payload)) {
             $this->_response(['success' => false, 'message' => 'Hanya guru yang dapat mengakses nilai'], 403);
             return;
         }
@@ -2512,7 +2551,7 @@ class Mobile extends CI_Controller
         }
 
         $payload = $this->_check_token();
-        if (!in_array($payload->level, ['guru', 'administrator', 'admin', 'superadmin'])) {
+        if (!$this->_is_guru_or_admin($payload)) {
             $this->_response(['success' => false, 'message' => 'Hanya guru yang dapat mengakses fitur ini'], 403);
             return;
         }
@@ -2561,7 +2600,7 @@ class Mobile extends CI_Controller
         }
 
         $payload = $this->_check_token();
-        if (!in_array($payload->level, ['guru', 'administrator', 'admin', 'superadmin'])) {
+        if (!$this->_is_guru_or_admin($payload)) {
             $this->_response(['success' => false, 'message' => 'Hanya guru yang dapat mengakses fitur ini'], 403);
             return;
         }
@@ -2594,7 +2633,7 @@ class Mobile extends CI_Controller
         }
 
         $payload = $this->_check_token();
-        if (!in_array($payload->level, ['guru', 'administrator', 'admin', 'superadmin'])) {
+        if (!$this->_is_guru_or_admin($payload)) {
             $this->_response(['success' => false, 'message' => 'Akses ditolak'], 403);
         }
 
@@ -2627,7 +2666,7 @@ class Mobile extends CI_Controller
         }
 
         $payload = $this->_check_token();
-        if (!in_array($payload->level, ['guru', 'administrator', 'admin', 'superadmin'])) {
+        if (!$this->_is_guru_or_admin($payload)) {
             $this->_response(['success' => false, 'message' => 'Akses ditolak'], 403);
             return;
         }
@@ -2741,7 +2780,7 @@ class Mobile extends CI_Controller
         }
 
         $payload = $this->_check_token();
-        if (!in_array($payload->level, ['guru', 'administrator', 'admin', 'superadmin'])) {
+        if (!$this->_is_guru_or_admin($payload)) {
             $this->_response(['success' => false, 'message' => 'Akses ditolak'], 403);
             return;
         }
@@ -2780,7 +2819,7 @@ class Mobile extends CI_Controller
         }
 
         $payload = $this->_check_token();
-        if (!in_array($payload->level, ['guru', 'administrator', 'admin', 'superadmin'])) {
+        if (!$this->_is_guru_or_admin($payload)) {
             $this->_response(['success' => false, 'message' => 'Akses ditolak'], 403);
             return;
         }
@@ -2908,7 +2947,7 @@ class Mobile extends CI_Controller
     public function get_kokurikuler_rombels()
     {
         $payload = $this->_check_token();
-        if ($payload->level != 'guru' && $payload->level != 'admin' && $payload->level != 'administrator' && $payload->level != 'kepsek') {
+        if (!$this->_is_guru_or_admin($payload) && ($payload->level ?? '') != 'kepsek') {
             $this->_response(['success' => false, 'message' => 'Akses ditolak'], 403);
         }
 
@@ -3668,7 +3707,7 @@ class Mobile extends CI_Controller
 
                 if ($user_ans !== null) {
                     if ($s->tipe_soal == 'pilihan_ganda') {
-                        if ($user_ans == $s->jawaban_benar)
+                        if (strtoupper(trim((string)$user_ans)) === strtoupper(trim((string)$s->jawaban_benar)))
                             $point = $bobot;
                     } elseif ($s->tipe_soal == 'ceklis') {
                         if (is_array($user_ans)) {
@@ -4152,8 +4191,31 @@ class Mobile extends CI_Controller
             } else {
                 $this->_response(['success' => false, 'message' => 'Gagal memperbarui profil']);
             }
+        } elseif (in_array($level, ['guru', 'admin', 'administrator'])) {
+            $allowed_fields = ['guru_namalengkap', 'guru_nohp', 'guru_email', 'guru_jk', 'guru_mapel', 'guru_tgl_lahir', 'guru_alamat'];
+            $data_update = [];
+            foreach ($allowed_fields as $field) {
+                if (isset($input[$field])) {
+                    $data_update[$field] = $input[$field];
+                }
+            }
+            // Support alias keys from frontend / flutter
+            if (isset($input['nama'])) $data_update['guru_namalengkap'] = $input['nama'];
+            if (isset($input['no_hp'])) $data_update['guru_nohp'] = $input['no_hp'];
+            if (isset($input['email'])) $data_update['guru_email'] = $input['email'];
+            if (isset($input['jenis_kelamin'])) $data_update['guru_jk'] = $input['jenis_kelamin'];
+            if (isset($input['mapel'])) $data_update['guru_mapel'] = $input['mapel'];
+            if (isset($input['tgl_lahir'])) $data_update['guru_tgl_lahir'] = $input['tgl_lahir'];
+            if (isset($input['alamat'])) $data_update['guru_alamat'] = $input['alamat'];
+
+            $this->load->model('Guru_model');
+            if ($this->Guru_model->update_guru_profile($username, $data_update)) {
+                $this->_response(['success' => true, 'message' => 'Profil guru berhasil diperbarui']);
+            } else {
+                $this->_response(['success' => false, 'message' => 'Gagal memperbarui profil guru']);
+            }
         } else {
-            $this->_response(['success' => false, 'message' => 'Update profil guru belum didukung melalui menu ini']);
+            $this->_response(['success' => false, 'message' => 'Update profil belum didukung untuk level ini']);
         }
     }
 

@@ -157,12 +157,90 @@
 
     .soal-foto {
         max-width: 100%;
-        border-radius: 24px;
-        margin-bottom: 2rem;
-        border: 5px solid white;
-        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.1);
+        border-radius: 20px;
+        margin-bottom: 1.5rem;
+        border: 4px solid white;
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.08);
         max-height: 350px;
         object-fit: contain;
+        cursor: zoom-in;
+        transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.25s ease;
+    }
+
+    .soal-foto:hover {
+        transform: scale(1.02);
+        box-shadow: 0 14px 35px rgba(0, 0, 0, 0.15);
+    }
+
+    .zoomable-img,
+    .soal-item img,
+    .rich-content img {
+        cursor: zoom-in !important;
+        transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s ease;
+    }
+
+    .soal-item img:hover,
+    .rich-content img:hover {
+        transform: scale(1.02);
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+    }
+
+    /* Container hint for zoom */
+    .image-zoom-trigger {
+        position: relative;
+        display: inline-block;
+        max-width: 100%;
+        cursor: zoom-in;
+    }
+
+    .image-zoom-badge {
+        position: absolute;
+        bottom: 14px;
+        left: 50%;
+        transform: translateX(-50%);
+        background: rgba(15, 23, 42, 0.85);
+        backdrop-filter: blur(8px);
+        -webkit-backdrop-filter: blur(8px);
+        color: #ffffff;
+        font-size: 0.75rem;
+        font-weight: 600;
+        padding: 5px 14px;
+        border-radius: 30px;
+        box-shadow: 0 4px 15px rgba(0, 0, 0, 0.25);
+        pointer-events: none;
+        opacity: 0.9;
+        transition: opacity 0.2s, transform 0.2s;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        white-space: nowrap;
+        border: 1px solid rgba(255, 255, 255, 0.15);
+    }
+
+    .image-zoom-trigger:hover .image-zoom-badge {
+        opacity: 1;
+        transform: translateX(-50%) translateY(-2px);
+        background: #0f172a;
+    }
+
+    .image-zoom-badge-sm {
+        position: absolute;
+        bottom: 4px;
+        right: 4px;
+        background: rgba(15, 23, 42, 0.85);
+        backdrop-filter: blur(6px);
+        -webkit-backdrop-filter: blur(6px);
+        color: #ffffff;
+        font-size: 0.65rem;
+        font-weight: 600;
+        padding: 2px 8px;
+        border-radius: 12px;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+        pointer-events: none;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        border: 1px solid rgba(255, 255, 255, 0.2);
     }
 
     .nav-nomor {
@@ -326,7 +404,7 @@
     .rich-content table { width: 100%; border-collapse: collapse; margin-bottom: 1rem; border: 1px solid #e2e8f0; }
     .rich-content table td, .rich-content table th { border: 1px solid #e2e8f0; padding: 0.75rem; }
     .rich-content blockquote { border-left: 4px solid #e2e8f0; padding-left: 1rem; color: #64748b; font-style: italic; margin-bottom: 1rem; }
-    .rich-content img { max-width: 100%; height: auto; border-radius: 12px; margin: 1rem 0; }
+    .rich-content img { max-width: 100%; height: auto; border-radius: 12px; margin: 1rem 0; cursor: zoom-in; }
 </style>
 
 <?php
@@ -460,6 +538,7 @@
                 <form id="formKuis" action="<?php echo base_url('home/submit_kuis') ?>" method="post">
                     <input type="hidden" name="kuis_id" value="<?php echo $kuis->id ?>">
                     <input type="hidden" name="is_cheating" id="is_cheating" value="0">
+                    <input type="hidden" name="jumlah_pelanggaran" id="jumlah_pelanggaran" value="<?= isset($hasil->jumlah_pelanggaran) ? (int) $hasil->jumlah_pelanggaran : 0 ?>">
                     <div class="kerjakan-card reveal" style="animation-delay: 0.2s;">
                         <div class="d-flex justify-content-between align-items-start mb-5 border-bottom pb-4">
                             <div>
@@ -499,8 +578,11 @@
 
                                         <?php if (!empty($s->foto)): ?>
                                             <div class="text-center mb-4">
-                                                <img src="<?php echo base_url('assets/kuis/' . $s->foto) ?>" class="soal-foto"
-                                                    alt="Assessment Illustration">
+                                                <div class="image-zoom-trigger" data-zoom-src="<?php echo base_url('assets/kuis/' . $s->foto) ?>" data-zoom-title="Lampiran Gambar Soal <?php echo sprintf('%02d', $i + 1) ?>">
+                                                    <img src="<?php echo base_url('assets/kuis/' . $s->foto) ?>" class="soal-foto zoomable-img"
+                                                        alt="Assessment Illustration">
+                                                    <span class="image-zoom-badge"><i class="bi bi-arrows-angle-expand me-1"></i> Klik untuk memperbesar</span>
+                                                </div>
                                             </div>
                                         <?php endif; ?>
                                     </div>
@@ -628,7 +710,10 @@
                                                      </label>
 <?php if (!empty($opt['foto'])): ?>
     <div class="mt-2">
-        <img src="<?= base_url('assets/kuis/' . $opt['foto']) ?>" alt="Option Image" style="max-height: 80px; border-radius: 4px;" loading="lazy" />
+        <div class="image-zoom-trigger position-relative d-inline-block" data-zoom-src="<?= base_url('assets/kuis/' . $opt['foto']) ?>" data-zoom-title="Gambar Opsi <?= $visual_letter ?> - Soal <?= sprintf('%02d', $i + 1) ?>">
+            <img src="<?= base_url('assets/kuis/' . $opt['foto']) ?>" class="zoomable-img" alt="Option Image" style="max-height: 80px; border-radius: 6px;" loading="lazy" />
+            <span class="image-zoom-badge-sm"><i class="bi bi-zoom-in"></i> Zoom</span>
+        </div>
     </div>
 <?php endif; ?>
                                                  </div>
@@ -687,6 +772,89 @@
                         </div>
                     </div>
                 </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal Zoom Gambar Soal (CAT Session) -->
+<div class="modal fade" id="modalZoomImage" tabindex="-1" aria-labelledby="modalZoomImageLabel" aria-hidden="true" style="z-index: 99999;">
+    <div class="modal-dialog modal-dialog-centered modal-xl modal-fullscreen-md-down" style="max-width: 95vw; max-height: 95vh;">
+        <div class="modal-content border-0 shadow-2xl overflow-hidden" style="border-radius: 24px; background: rgba(15, 23, 42, 0.96); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); color: white; border: 1px solid rgba(255, 255, 255, 0.12) !important;">
+            
+            <!-- Modal Header -->
+            <div class="modal-header border-bottom border-white border-opacity-10 py-2.5 px-3 px-md-4 d-flex align-items-center justify-content-between" style="background: rgba(0, 0, 0, 0.25);">
+                <div class="d-flex align-items-center gap-2.5 overflow-hidden me-2">
+                    <div class="d-flex align-items-center justify-content-center rounded-3 bg-primary bg-opacity-25 text-primary border border-primary border-opacity-25" style="width: 36px; height: 36px; min-width: 36px;">
+                        <i class="bi bi-image fs-6 text-info"></i>
+                    </div>
+                    <div class="text-truncate">
+                        <h6 class="modal-title fw-bold text-white text-truncate mb-0" id="modalZoomImageLabel" style="font-size: 0.95rem; letter-spacing: -0.2px;">
+                            Pratinjau Gambar Soal
+                        </h6>
+                        <small class="text-white-50 d-block" style="font-size: 0.72rem;">Klik gambar 2x atau gunakan tombol kontrol untuk memperbesar</small>
+                    </div>
+                </div>
+                
+                <!-- Zoom Controls & Close -->
+                <div class="d-flex align-items-center gap-2">
+                    <!-- Control buttons group -->
+                    <div class="btn-group bg-dark bg-opacity-60 p-1 rounded-pill border border-white border-opacity-10 shadow-sm d-none d-sm-inline-flex">
+                        <button type="button" class="btn btn-sm btn-outline-light border-0 rounded-pill px-2.5 py-1" onclick="zoomImageDelta(-0.25)" title="Perkecil Zoom (-)">
+                            <i class="bi bi-zoom-out"></i>
+                        </button>
+                        <button type="button" class="btn btn-sm btn-outline-light border-0 rounded-pill px-2.5 py-1 fw-bold" onclick="resetZoomImage()" title="Reset Ukuran (100%)">
+                            <span id="zoomLevelText" style="font-size: 0.75rem;">100%</span>
+                        </button>
+                        <button type="button" class="btn btn-sm btn-outline-light border-0 rounded-pill px-2.5 py-1" onclick="zoomImageDelta(0.25)" title="Perbesar Zoom (+)">
+                            <i class="bi bi-zoom-in"></i>
+                        </button>
+                    </div>
+
+                    <!-- Open Original in New Tab -->
+                    <a href="#" target="_blank" id="btnZoomNewTab" class="btn btn-sm btn-outline-light border-white border-opacity-20 rounded-pill px-3 py-1.5 d-none d-md-inline-flex align-items-center gap-1.5 shadow-sm" style="font-size: 0.78rem;" title="Buka gambar di tab baru">
+                        <i class="bi bi-box-arrow-up-right"></i>
+                        <span>Buka Penuh</span>
+                    </a>
+
+                    <!-- Close Button -->
+                    <button type="button" class="btn btn-sm btn-light rounded-circle d-flex align-items-center justify-content-center shadow-sm" data-bs-dismiss="modal" aria-label="Close" style="width: 34px; height: 34px; margin-left: 2px;">
+                        <i class="bi bi-x-lg text-dark fw-bold" style="font-size: 0.9rem;"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Modal Body: Interactive Pan & Zoom Viewport -->
+            <div class="modal-body p-0 position-relative d-flex align-items-center justify-content-center" style="min-height: 420px; height: 68vh; overflow: hidden; background: #070a10;">
+                
+                <div id="zoomImageWrapper" style="width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; position: relative; overflow: hidden; cursor: grab; user-select: none;">
+                    <img id="zoomTargetImage" src="" alt="Zoomed Question Image" style="max-height: 90%; max-width: 90%; object-fit: contain; transition: transform 0.15s ease-out; transform-origin: center center; pointer-events: auto; will-change: transform; border-radius: 8px;">
+                </div>
+
+                <!-- Floating Mobile Zoom Controls (visible on small screens) -->
+                <div class="position-absolute bottom-0 start-50 translate-middle-x mb-3 d-flex d-sm-none align-items-center gap-2 bg-dark bg-opacity-80 px-3 py-1.5 rounded-pill border border-white border-opacity-25 shadow-lg" style="backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); z-index: 10;">
+                    <button type="button" class="btn btn-sm text-white p-1" onclick="zoomImageDelta(-0.25)"><i class="bi bi-zoom-out fs-5"></i></button>
+                    <span id="zoomLevelTextMobile" class="text-white px-2 fw-bold" style="font-size: 0.8rem;">100%</span>
+                    <button type="button" class="btn btn-sm text-white p-1" onclick="zoomImageDelta(0.25)"><i class="bi bi-zoom-in fs-5"></i></button>
+                    <button type="button" class="btn btn-sm text-white-50 p-1 ms-1 border-start border-white border-opacity-25 ps-2" onclick="resetZoomImage()" title="Reset"><i class="bi bi-arrow-counterclockwise fs-6"></i></button>
+                </div>
+
+                <!-- Pan Hint Overlay -->
+                <div id="zoomPanHint" class="position-absolute top-0 start-50 translate-middle-x mt-3 px-3 py-1 bg-black bg-opacity-60 rounded-pill text-white-50 border border-white border-opacity-10 d-none" style="font-size: 0.72rem; pointer-events: none; z-index: 10;">
+                    <i class="bi bi-arrows-move me-1"></i> Klik & seret untuk menggeser gambar
+                </div>
+            </div>
+
+            <!-- Modal Footer -->
+            <div class="modal-footer border-top border-white border-opacity-10 py-2 px-3 px-md-4 d-flex justify-content-between align-items-center" style="background: rgba(0, 0, 0, 0.35);">
+                <div class="text-white-50 d-flex align-items-center gap-2" style="font-size: 0.76rem;">
+                    <i class="bi bi-info-circle text-info"></i>
+                    <span class="d-none d-md-inline">Gunakan scroll mouse atau cubit layar untuk zoom. Drag/geser untuk memindahkan posisi gambar.</span>
+                    <span class="d-inline d-md-none">Cubit layar untuk zoom & geser gambar.</span>
+                </div>
+                <button type="button" class="btn btn-sm btn-secondary rounded-pill px-4 py-1.5 fw-semibold" data-bs-dismiss="modal" style="font-size: 0.82rem;">
+                    Tutup
+                </button>
             </div>
         </div>
     </div>
@@ -1070,8 +1238,8 @@
     }
 
     // --- ANTI-CHEATING LOGIC ---
-    let violationCount = 0;
-    const maxViolations = 3; // Batas maksimal pindah tab/jendela
+    let violationCount = <?= isset($hasil->jumlah_pelanggaran) ? (int) $hasil->jumlah_pelanggaran : 0 ?>;
+    const maxViolations = <?= isset($kuis->max_pelanggaran) && (int) $kuis->max_pelanggaran > 0 ? (int) $kuis->max_pelanggaran : 3 ?>; // Batas maksimal pindah tab/jendela (dinamis per kuis)
     let lastViolationTime = 0; // Tracker untuk mencegah deteksi ganda (pindah tab & blur bersamaan)
 
     function detectCheating(reason) {
@@ -1086,6 +1254,14 @@
         violationCount++;
         
         let pesanPeringatan = reason || "Terdeteksi meninggalkan halaman ujian!";
+        $('#jumlah_pelanggaran').val(violationCount);
+
+        // Simpan catatan pelanggaran ke hasil kuis meskipun belum mencapai batas banned
+        $.post('<?= base_url('home/catat_pelanggaran_kuis') ?>', {
+            kuis_id: <?= (int) $kuis->id ?>,
+            jumlah_pelanggaran: violationCount,
+            alasan: pesanPeringatan
+        });
         
         if (violationCount >= maxViolations) {
             $('#is_cheating').val(1); // Tandai sebagai kecurangan
@@ -1218,4 +1394,242 @@
         window.onbeforeunload = null;
         saveProgress(true);
     };
+
+    // ==========================================
+    // IMAGE ZOOM MODAL LOGIC (CAT SESSION)
+    // ==========================================
+    let currentZoomScale = 1.0;
+    let panX = 0;
+    let panY = 0;
+    let isPanning = false;
+    let startMouseX = 0;
+    let startMouseY = 0;
+    let startPanX = 0;
+    let startPanY = 0;
+    let panHintTimeout = null;
+
+    function openImageZoomModal(src, title) {
+        if (!src) return;
+        const modalEl = document.getElementById('modalZoomImage');
+        if (!modalEl) return;
+
+        const targetImg = document.getElementById('zoomTargetImage');
+        const titleEl = document.getElementById('modalZoomImageLabel');
+        const newTabBtn = document.getElementById('btnZoomNewTab');
+
+        if (titleEl) {
+            titleEl.textContent = title || 'Pratinjau Gambar Soal';
+        }
+        if (targetImg) {
+            targetImg.src = src;
+        }
+        if (newTabBtn) {
+            newTabBtn.href = src;
+        }
+
+        // Reset zoom & pan
+        resetZoomImage();
+
+        const bsModal = bootstrap.Modal.getOrCreateInstance(modalEl);
+        bsModal.show();
+    }
+
+    function updateZoomDisplay() {
+        const targetImg = document.getElementById('zoomTargetImage');
+        const wrapper = document.getElementById('zoomImageWrapper');
+        const panHint = document.getElementById('zoomPanHint');
+        const percentText = Math.round(currentZoomScale * 100) + '%';
+
+        const txtDesktop = document.getElementById('zoomLevelText');
+        const txtMobile = document.getElementById('zoomLevelTextMobile');
+        if (txtDesktop) txtDesktop.textContent = percentText;
+        if (txtMobile) txtMobile.textContent = percentText;
+
+        if (targetImg) {
+            targetImg.style.transform = `translate(${panX}px, ${panY}px) scale(${currentZoomScale})`;
+        }
+        if (wrapper) {
+            wrapper.style.cursor = currentZoomScale > 1.0 ? (isPanning ? 'grabbing' : 'grab') : 'zoom-in';
+        }
+
+        // Show pan hint when zoomed in
+        if (panHint) {
+            if (currentZoomScale > 1.0) {
+                panHint.classList.remove('d-none');
+                clearTimeout(panHintTimeout);
+                panHintTimeout = setTimeout(() => {
+                    panHint.classList.add('d-none');
+                }, 2200);
+            } else {
+                panHint.classList.add('d-none');
+            }
+        }
+    }
+
+    function zoomImageDelta(delta) {
+        const newScale = Math.min(4.0, Math.max(0.6, Math.round((currentZoomScale + delta) * 100) / 100));
+        if (newScale <= 1.0) {
+            panX = 0;
+            panY = 0;
+        }
+        currentZoomScale = newScale;
+        updateZoomDisplay();
+    }
+
+    function resetZoomImage() {
+        currentZoomScale = 1.0;
+        panX = 0;
+        panY = 0;
+        updateZoomDisplay();
+    }
+
+    // Attach interaction events after DOM load
+    document.addEventListener('DOMContentLoaded', function () {
+        const wrapper = document.getElementById('zoomImageWrapper');
+        const targetImg = document.getElementById('zoomTargetImage');
+        const modalEl = document.getElementById('modalZoomImage');
+
+        if (wrapper) {
+            // Drag to pan
+            wrapper.addEventListener('mousedown', function (e) {
+                if (e.button !== 0) return; // Left click only
+                isPanning = true;
+                startMouseX = e.clientX;
+                startMouseY = e.clientY;
+                startPanX = panX;
+                startPanY = panY;
+                wrapper.style.cursor = 'grabbing';
+                e.preventDefault();
+            });
+
+            window.addEventListener('mousemove', function (e) {
+                if (!isPanning) return;
+                panX = startPanX + (e.clientX - startMouseX);
+                panY = startPanY + (e.clientY - startMouseY);
+                updateZoomDisplay();
+            });
+
+            window.addEventListener('mouseup', function () {
+                if (isPanning) {
+                    isPanning = false;
+                    if (wrapper) wrapper.style.cursor = currentZoomScale > 1.0 ? 'grab' : 'zoom-in';
+                }
+            });
+
+            // Wheel zoom
+            wrapper.addEventListener('wheel', function (e) {
+                e.preventDefault();
+                if (e.deltaY < 0) {
+                    zoomImageDelta(0.25);
+                } else {
+                    zoomImageDelta(-0.25);
+                }
+            }, { passive: false });
+
+            // Touch gestures for mobile/tablet (drag & pinch-zoom)
+            let initialPinchDist = null;
+            let initialPinchScale = 1.0;
+            wrapper.addEventListener('touchstart', function (e) {
+                if (e.touches.length === 1) {
+                    isPanning = true;
+                    startMouseX = e.touches[0].clientX;
+                    startMouseY = e.touches[0].clientY;
+                    startPanX = panX;
+                    startPanY = panY;
+                } else if (e.touches.length === 2) {
+                    isPanning = false;
+                    initialPinchDist = Math.hypot(
+                        e.touches[0].clientX - e.touches[1].clientX,
+                        e.touches[0].clientY - e.touches[1].clientY
+                    );
+                    initialPinchScale = currentZoomScale;
+                }
+            }, { passive: true });
+
+            wrapper.addEventListener('touchmove', function (e) {
+                if (e.touches.length === 1 && isPanning && currentZoomScale > 1.0) {
+                    panX = startPanX + (e.touches[0].clientX - startMouseX);
+                    panY = startPanY + (e.touches[0].clientY - startMouseY);
+                    updateZoomDisplay();
+                } else if (e.touches.length === 2 && initialPinchDist) {
+                    const currentDist = Math.hypot(
+                        e.touches[0].clientX - e.touches[1].clientX,
+                        e.touches[0].clientY - e.touches[1].clientY
+                    );
+                    const factor = currentDist / initialPinchDist;
+                    currentZoomScale = Math.min(4.0, Math.max(0.6, initialPinchScale * factor));
+                    updateZoomDisplay();
+                }
+            }, { passive: true });
+
+            wrapper.addEventListener('touchend', function (e) {
+                if (e.touches.length === 0) {
+                    isPanning = false;
+                    initialPinchDist = null;
+                }
+            }, { passive: true });
+        }
+
+        // Double click image to toggle zoom
+        if (targetImg) {
+            targetImg.addEventListener('dblclick', function (e) {
+                e.preventDefault();
+                if (currentZoomScale > 1.0) {
+                    resetZoomImage();
+                } else {
+                    currentZoomScale = 2.2;
+                    updateZoomDisplay();
+                }
+            });
+        }
+
+        // Reset image and scale on modal close
+        if (modalEl) {
+            modalEl.addEventListener('hidden.bs.modal', function () {
+                resetZoomImage();
+                if (targetImg) targetImg.src = '';
+            });
+        }
+
+        // Keyboard navigation when modal is open
+        document.addEventListener('keydown', function (e) {
+            if (!modalEl || !modalEl.classList.contains('show')) return;
+            if (e.key === '+' || e.key === '=') {
+                e.preventDefault();
+                zoomImageDelta(0.25);
+            } else if (e.key === '-' || e.key === '_') {
+                e.preventDefault();
+                zoomImageDelta(-0.25);
+            } else if (e.key === '0' || e.key.toLowerCase() === 'r') {
+                e.preventDefault();
+                resetZoomImage();
+            }
+        });
+    });
+
+    // Delegated click handler for question images, options, & rich content
+    $(document).on('click', '.image-zoom-trigger', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        const src = $(this).attr('data-zoom-src') || $(this).find('img').attr('src');
+        const title = $(this).attr('data-zoom-title') || 'Pratinjau Gambar Soal';
+        openImageZoomModal(src, title);
+    });
+
+    $(document).on('click', '.soal-item img, .rich-content img, .zoomable-img', function (e) {
+        if ($(this).closest('.image-zoom-trigger').length > 0) {
+            return; // Handled by trigger
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        const src = $(this).attr('src');
+        if (!src) return;
+
+        const soalNum = $(this).closest('.soal-item').find('.outfit.fs-4').text().trim();
+        let title = $(this).attr('data-zoom-title') || $(this).attr('alt');
+        if (!title || title === 'Assessment Illustration' || title === 'Option Image') {
+            title = soalNum ? ('Pratinjau Gambar Soal ' + soalNum) : 'Pratinjau Gambar Soal';
+        }
+        openImageZoomModal(src, title);
+    });
 </script>

@@ -8,6 +8,49 @@ class Siswa_model extends CI_Model
     {
         parent::__construct();
         $this->ensure_tahun_lulus_exists();
+        $this->ensure_belajarid_columns_exists();
+    }
+
+    private function ensure_belajarid_columns_exists()
+    {
+        if ($this->db->table_exists('tbl_siswa')) {
+            $this->load->dbforge();
+            $fields = [];
+            if (!$this->db->field_exists('belajarid_email', 'tbl_siswa')) {
+                $fields['belajarid_email'] = [
+                    'type' => 'VARCHAR',
+                    'constraint' => '150',
+                    'null' => TRUE,
+                    'after' => 'nama'
+                ];
+            }
+            if (!$this->db->field_exists('belajarid_password', 'tbl_siswa')) {
+                $fields['belajarid_password'] = [
+                    'type' => 'VARCHAR',
+                    'constraint' => '100',
+                    'null' => TRUE,
+                    'after' => 'belajarid_email'
+                ];
+            }
+            if (!$this->db->field_exists('belajarid_status', 'tbl_siswa')) {
+                $fields['belajarid_status'] = [
+                    'type' => 'VARCHAR',
+                    'constraint' => '50',
+                    'null' => TRUE,
+                    'after' => 'belajarid_password'
+                ];
+            }
+            if (!$this->db->field_exists('belajarid_updated_at', 'tbl_siswa')) {
+                $fields['belajarid_updated_at'] = [
+                    'type' => 'DATETIME',
+                    'null' => TRUE,
+                    'after' => 'belajarid_status'
+                ];
+            }
+            if (!empty($fields)) {
+                $this->dbforge->add_column('tbl_siswa', $fields);
+            }
+        }
     }
 
     private function ensure_tahun_lulus_exists()

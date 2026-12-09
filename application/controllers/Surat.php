@@ -83,6 +83,10 @@ class Surat extends CI_Controller
         $alasan = $this->input->post('alasan');
         $tanggal = $this->input->post('tanggal_absen');
         $keterangan_absen = $this->input->post('keterangan_absen');
+        $format_cetak = $this->input->post('format_cetak');
+        if (empty($format_cetak)) {
+            $format_cetak = ($keterangan_absen == 'd') ? 'a4' : 'thermal';
+        }
 
         if (!is_array($nims)) {
             $nims = [$nims];
@@ -105,12 +109,14 @@ class Surat extends CI_Controller
             $this->db->insert('tbl_absen', $data);
         }
 
+        $query_str = '?format=' . urlencode($format_cetak);
+
         // Redirect to print page
         if (count($nims) == 1) {
-            redirect('surat/cetak_surat_izin_keluar/' . $nims[0]);
+            redirect('surat/cetak_surat_izin_keluar/' . $nims[0] . $query_str);
         } else {
             // Redirect to batch print for direct input
-            redirect('surat/cetak_surat_izin_batch/' . $batch_id);
+            redirect('surat/cetak_surat_izin_batch/' . $batch_id . $query_str);
         }
     }
 
@@ -145,17 +151,29 @@ class Surat extends CI_Controller
 
     public function print_surat_izin($id)
     {
-        $data['siswa'] = $this->Surat_model->get_izin_by_id($id)->row_array();
+        $siswa = $this->Surat_model->get_izin_by_id($id)->row_array();
 
-        if (empty($data['siswa'])) {
+        if (empty($siswa)) {
             show_404();
         }
 
         // Map database fields to view expectations if necessary
         // The view expects 'waktu_absen' but model might return 'tanggal_absen'
-        if (isset($data['siswa']['tanggal_absen'])) {
-            $data['siswa']['waktu_absen'] = $data['siswa']['tanggal_absen'];
+        if (isset($siswa['tanggal_absen']) && empty($siswa['waktu_absen'])) {
+            $siswa['waktu_absen'] = $siswa['tanggal_absen'] . ' ' . date('H:i:s');
         }
+
+        $sekolah = $this->db->get('tbl_sekolah')->row_array();
+        $format = $this->input->get('format');
+        if (empty($format)) {
+            $format = (@$siswa['keterangan_absen'] == 'd') ? 'a4' : 'thermal';
+        }
+
+        $data = [
+            'siswa' => $siswa,
+            'sekolah' => $sekolah,
+            'format' => $format
+        ];
 
         $this->load->view('surat_izin_keluar', $data);
     }
@@ -245,12 +263,19 @@ class Surat extends CI_Controller
 
     public function cetak_surat_izin_keluar($nim)
     {
+        $siswa = $this->Surat_model->get_izin_keluar_siswa($nim)->row_array();
+        $sekolah = $this->db->get('tbl_sekolah')->row_array();
+        $format = $this->input->get('format');
+        if (empty($format)) {
+            $format = (@$siswa['keterangan_absen'] == 'd') ? 'a4' : 'thermal';
+        }
+
         $data = array(
-            'siswa' => $this->Surat_model->get_izin_keluar_siswa($nim)->row_array(),
+            'siswa' => $siswa,
+            'sekolah' => $sekolah,
+            'format' => $format
         );
-        // $this->load->view('head');
         $this->load->view('surat_izin_keluar', $data);
-        // $this->load->view('footer');
     }
 
     /**
@@ -274,7 +299,8 @@ class Surat extends CI_Controller
 
         // Jika ada batch_id, redirect ke method cetak batch
         if (!empty($pengajuan->batch_id)) {
-            redirect('surat/cetak_surat_izin_pengajuan_batch/' . $pengajuan->batch_id);
+            $format_param = $this->input->get('format') ? '?format=' . $this->input->get('format') : '';
+            redirect('surat/cetak_surat_izin_pengajuan_batch/' . $pengajuan->batch_id . $format_param);
             return;
         }
 
@@ -288,6 +314,12 @@ class Surat extends CI_Controller
             $waktu_absen = $pengajuan->tanggal_absen . ' ' . date('H:i:s');
         }
 
+        $sekolah = $this->db->get('tbl_sekolah')->row_array();
+        $format = $this->input->get('format');
+        if (empty($format)) {
+            $format = (@$pengajuan->keterangan_absen == 'd') ? 'a4' : 'thermal';
+        }
+
         $data = array(
             'siswa' => array(
                 'nama' => $pengajuan->nama,
@@ -297,7 +329,9 @@ class Surat extends CI_Controller
                 'alasan' => $pengajuan->alasan,
                 'waktu_absen' => $waktu_absen,
                 'tanggal_absen' => $pengajuan->tanggal_absen
-            )
+            ),
+            'sekolah' => $sekolah,
+            'format' => $format
         );
 
         $this->load->view('surat_izin_keluar', $data);
@@ -357,13 +391,21 @@ class Surat extends CI_Controller
             ];
         }
 
+        $sekolah = $this->db->get('tbl_sekolah')->row_array();
+        $format = $this->input->get('format');
+        if (empty($format)) {
+            $format = (@$first_pengajuan->keterangan_absen == 'd') ? 'a4' : 'thermal';
+        }
+
         $data = [
             'siswa_list' => $siswa_list,
             'tanggal_absen' => $first_pengajuan->tanggal_absen,
             'keterangan_absen' => $first_pengajuan->keterangan_absen,
             'alasan' => $first_pengajuan->alasan,
             'waktu_absen' => $waktu_absen,
-            'is_batch' => true
+            'is_batch' => true,
+            'sekolah' => $sekolah,
+            'format' => $format
         ];
 
         $this->load->view('surat_izin_keluar_batch', $data);
@@ -383,10 +425,16 @@ class Surat extends CI_Controller
         }
 
         $first = $absen_list[0];
+        $sekolah = $this->db->get('tbl_sekolah')->row_array();
+        $format = $this->input->get('format');
+        if (empty($format)) {
+            $format = (@$first->keterangan_absen == 'd') ? 'a4' : 'thermal';
+        }
         
         $siswa_list = [];
         foreach ($absen_list as $a) {
             $siswa_list[] = [
+                'id' => $a->id,
                 'nama' => $a->nama,
                 'nim' => $a->nim,
                 'rombel_nama' => $a->rombel_nama
@@ -399,7 +447,9 @@ class Surat extends CI_Controller
             'keterangan_absen' => $first->keterangan_absen,
             'alasan' => $first->alasan,
             'waktu_absen' => $first->waktu_absen,
-            'is_batch' => true
+            'is_batch' => true,
+            'sekolah' => $sekolah,
+            'format' => $format
         ];
 
         $this->load->view('surat_izin_keluar_batch', $data);

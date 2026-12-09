@@ -17,8 +17,8 @@ class Piket extends CI_Controller
 
         date_default_timezone_set('Asia/Jakarta');
 
-        // Dynamically resolve guru_id session variable if missing
-        if ($this->session->userdata('level') == 'guru' && !$this->session->userdata('guru_id')) {
+        // Dynamically resolve guru_id session variable if missing (termasuk admin yang merangkap guru)
+        if (!$this->session->userdata('guru_id') && $this->session->userdata('username')) {
             $guru = $this->Guru_model->get_guru_by_nip($this->session->userdata('username'));
             if ($guru) {
                 $this->session->set_userdata('guru_id', $guru['guru_id']);
@@ -108,16 +108,28 @@ class Piket extends CI_Controller
         $hari_ini = $hari_map[$hari_ini_en];
 
         $is_admin = in_array($level, ['admin', 'superadmin', 'administrator', 'operator']);
-        $is_piket = false;
-
-        if (!$is_admin && $guru_id) {
-            $is_piket = $this->Piket_model->is_piket_hari_ini($guru_id, $hari_ini);
-        }
+        $is_piket = $guru_id ? $this->Piket_model->is_piket_hari_ini($guru_id, $hari_ini) : false;
 
         if (!$is_admin && !$is_piket) {
             $this->session->set_flashdata('error', 'Anda tidak memiliki jadwal piket hari ini.');
             redirect('dashboard');
         }
+
+        $mode = $this->input->get('mode');
+        if ($level === 'operator') {
+            $show_admin_view = false;
+        } elseif ($is_admin && $is_piket) {
+            // Guru yang juga Administrator: utamakan mode input piket, kecuali memilih ?mode=admin
+            $show_admin_view = ($mode === 'admin');
+        } elseif ($is_admin) {
+            $show_admin_view = ($mode !== 'input');
+        } else {
+            $show_admin_view = false;
+        }
+
+        $data['is_admin'] = $is_admin;
+        $data['is_piket'] = $is_piket;
+        $data['current_mode'] = $show_admin_view ? 'admin' : 'input';
 
         $data['hari_ini'] = $hari_ini;
         $data['tanggal_ini'] = $tanggal_ini;
@@ -206,7 +218,7 @@ class Piket extends CI_Controller
 
         $data['sop'] = $sop;
 
-        if ($is_admin) {
+        if ($show_admin_view) {
             // Gunakan data kesiangan yang sudah di-fetch di atas
             $data['kesiangan'] = $data['kesiangan_hari_ini'];
 
@@ -251,11 +263,7 @@ class Piket extends CI_Controller
             });
 
             $this->load->view('head', $data);
-            if ($level == 'operator') {
-                $this->load->view('piket/jurnal', $data);
-            } else {
-                $this->load->view('piket/jurnal_admin', $data);
-            }
+            $this->load->view('piket/jurnal_admin', $data);
             $this->load->view('footer');
         } else {
             $this->load->view('head', $data);
@@ -355,7 +363,7 @@ class Piket extends CI_Controller
                     $waktu = date('H:i');
                     $tgl_indo = date('d-m-Y');
                     $msg = "Yth. Orang Tua/Wali dari *{$siswa->nama}*,\n\nKami informasikan bahwa ananda tercatat *Kesiangan* tiba di sekolah pada hari ini, {$tgl_indo} pukul {$waktu}.\n\nMohon kerjasamanya agar ananda dapat berangkat lebih awal. Terima kasih.\n\n_Pesan otomatis dari Sistem Informasi SMAN 4 Tasikmalaya_";
-                    send_wa($siswa->no_hp_ortu, $msg);
+                    send_wa($siswa->no_hp_ortu, $msg, null, 'Piket Kesiangan');
                 }
             }
 
@@ -440,7 +448,7 @@ class Piket extends CI_Controller
                 $waktu = date('H:i');
                 $tgl_indo = date('d-m-Y');
                 $msg = "Yth. Orang Tua/Wali dari *{$siswa->nama}*,\n\nKami informasikan bahwa ananda tercatat *Kesiangan* tiba di sekolah pada hari ini, {$tgl_indo} pukul {$waktu}.\n\nMohon kerjasamanya agar ananda dapat berangkat lebih awal. Terima kasih.\n\n_Pesan otomatis dari Sistem Informasi SMAN 4 Tasikmalaya_";
-                send_wa($siswa->no_hp_ortu, $msg);
+                send_wa($siswa->no_hp_ortu, $msg, null, 'Piket Kesiangan');
             }
 
             echo json_encode([

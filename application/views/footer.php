@@ -162,7 +162,7 @@
   });
 </script>
 
-<?php if (in_array($this->session->userdata('level'), ['guru', 'admin', 'superadmin'])): ?>
+<?php if (in_array($this->session->userdata('level'), ['guru', 'admin', 'superadmin', 'administrator', 'kepsek'])): ?>
   <?php $this->load->view('dashboard/modal_inbox_guru'); ?>
 <?php endif; ?>
 </body>

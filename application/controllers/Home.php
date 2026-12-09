@@ -41,6 +41,46 @@ class Home extends CI_Controller
 		$current_role = $this->session->userdata('current_role') ?: $base_level;
 		$username = $this->session->userdata('username');
 
+		$roles = (array) $this->session->userdata('roles');
+		$is_kepsek_session = ($current_role == 'kepsek' || $base_level == 'kepsek' || (bool)$this->session->userdata('is_kepsek'));
+
+		// Jika sesi Kepala Sekolah: bersihkan guru_umum jika kepsek tidak mengajar
+		if ($is_kepsek_session) {
+			$this->load->model('Guru_model');
+			$guru_check = $this->Guru_model->get_guru_by_nip($username);
+			$has_teaching = !empty($guru_check['guru_mapel']) && strtolower(trim($guru_check['guru_mapel'])) !== 'kepala sekolah';
+			if (!$has_teaching) {
+				$roles = array_diff($roles, ['guru_umum', 'guru']);
+				$roles = array_values(array_unique($roles));
+				if (empty($roles)) {
+					$roles = ['kepsek'];
+				}
+				$this->session->set_userdata('roles', $roles);
+				$this->session->set_userdata('current_role', 'kepsek');
+				$this->session->set_userdata('is_kepsek', true);
+			}
+			redirect('kepsek');
+			return;
+		}
+
+		// Jika guru memiliki role guru_umum dan belum beralih secara manual via switch_role pada sesi ini,
+		// pastikan peran aktif dan posisi pertama adalah guru_umum
+		$has_guru_role = in_array('guru_umum', $roles) || in_array('guru', $roles) || $base_level == 'guru';
+		$is_guru_session = !empty($has_guru_role);
+		if ($has_guru_role && !$this->session->userdata('has_switched_role')) {
+			if (!in_array('guru_umum', $roles)) {
+				$roles[] = 'guru_umum';
+			}
+			$roles = array_diff($roles, ['guru_umum', 'guru']);
+			array_unshift($roles, 'guru_umum');
+			$roles = array_values(array_unique($roles));
+
+			$current_role = 'guru_umum';
+			$this->session->set_userdata('roles', $roles);
+			$this->session->set_userdata('current_role', 'guru_umum');
+			$this->session->unset_userdata('is_kepsek');
+		}
+
 		// Handle role redirects jika sedang aktif dalam peran khusus
 		if ($current_role == 'walikelas') {
 			redirect('walikelas');
@@ -51,6 +91,23 @@ class Home extends CI_Controller
 		} elseif (in_array($current_role, ['admin_sarpras', 'petugas_sarpras', 'viewer_sarpras'])) {
 			redirect('sarpras');
 			return;
+		} elseif ($current_role == 'kepsek') {
+			redirect('kepsek');
+			return;
+		}
+
+		// Handle redirect langsung ke Dashboard Kepala Sekolah (Hanya untuk akun Kepala Sekolah murni / peran kepsek)
+		if (!$is_guru_session && (!$this->input->get('view') || $this->input->get('view') !== 'admin')) {
+			$is_kepsek_home = ($current_role == 'kepsek' || $base_level == 'kepsek');
+			if (!$is_kepsek_home && !empty($username) && strtolower($username) == 'kepsek') {
+				$is_kepsek_home = true;
+			}
+			if ($is_kepsek_home) {
+				$this->session->set_userdata('is_kepsek', true);
+				$this->session->set_userdata('current_role', 'kepsek');
+				redirect('kepsek');
+				return;
+			}
 		}
 
 		// Normalisasi peran aktif: guru_umum dipetakan sebagai guru
@@ -125,7 +182,8 @@ class Home extends CI_Controller
             'is_orangtua' => ($effective_level == 'orangtua'),
 			'is_operator' => ($effective_level == 'operator' || $effective_level == 'kantin'),
 			'pengumuman_list' => $this->Pengumuman_model->get_active($effective_level),
-			'rankings' => []
+			'rankings' => [],
+			'sekolah_info' => $sekolah_info
 		];
 
 		// Determine Dashboard Version based on Role Settings
@@ -147,15 +205,7 @@ class Home extends CI_Controller
             $view_name = 'dashboard/bk';
         }
         elseif ($data['is_guru']) {
-            $guru_nip = $this->session->userdata('username');
-            $guru_data = $this->db->get_where('tbl_guru', ['guru_nip' => $guru_nip])->row();
-            
-            if ($guru_data && (strtolower($guru_data->guru_mapel) == 'kepala sekolah')) {
-                // Keep the admin dashboard view for Kepala Sekolah
-                $view_name = ($sekolah_info->dash_admin ?? 'v4') == 'v3' ? 'dashboard_v3' : 'dashboard';
-            } else {
-                $view_name = 'dashboard_guru';
-            }
+            $view_name = 'dashboard_guru';
         }
 
 		// RANKING (Only for Staff if enabled)
@@ -1388,19 +1438,30 @@ class Home extends CI_Controller
 
 	public function buka_materi($materi_id)
 	{
-		if ($this->session->userdata('level') != 'siswa') {
+		$level = $this->session->userdata('level');
+		$current_role = $this->session->userdata('current_role') ?: $level;
+		$is_guru_or_admin = in_array($level, ['administrator', 'guru', 'admin', 'superadmin']) || in_array($current_role, ['administrator', 'guru', 'admin', 'superadmin']);
+
+		if ($level != 'siswa' && !$is_guru_or_admin) {
 			redirect('home');
 			return;
 		}
 
 		$this->load->model('Materi_model');
 		$data['materi'] = $this->Materi_model->get_materi_by_id($materi_id);
-		if (!$data['materi'] || $data['materi']->status == 0) {
+		if (!$data['materi']) {
+			$this->session->set_flashdata('error', 'Materi tidak ditemukan.');
+			redirect('home');
+			return;
+		}
+
+		if (!$is_guru_or_admin && $data['materi']->status == 0) {
 			$this->session->set_flashdata('error', 'Materi belum diaktifkan oleh guru.');
 			redirect('home');
 			return;
 		}
 
+		$data['is_simulasi'] = $is_guru_or_admin;
 		$nim = $this->session->userdata('username');
 		$data['is_selesai'] = $this->db->get_where('tbl_materi_selesai', ['materi_id' => $materi_id, 'siswa_nim' => $nim])->row();
 		$data['respon'] = $this->db->get_where('tbl_materi_respon', ['materi_id' => $materi_id, 'siswa_nim' => $nim])->row();
@@ -1412,7 +1473,11 @@ class Home extends CI_Controller
 
 	public function tandai_materi_selesai($materi_id)
 	{
-		if ($this->session->userdata('level') != 'siswa') {
+		$level = $this->session->userdata('level');
+		$current_role = $this->session->userdata('current_role') ?: $level;
+		$is_guru_or_admin = in_array($level, ['administrator', 'guru', 'admin', 'superadmin']) || in_array($current_role, ['administrator', 'guru', 'admin', 'superadmin']);
+
+		if ($level != 'siswa' && !$is_guru_or_admin) {
 			echo json_encode(['status' => false, 'message' => 'Unauthorized']);
 			return;
 		}
@@ -1431,7 +1496,11 @@ class Home extends CI_Controller
 
 	public function simpan_respon_materi()
 	{
-		if ($this->session->userdata('level') != 'siswa') {
+		$level = $this->session->userdata('level');
+		$current_role = $this->session->userdata('current_role') ?: $level;
+		$is_guru_or_admin = in_array($level, ['administrator', 'guru', 'admin', 'superadmin']) || in_array($current_role, ['administrator', 'guru', 'admin', 'superadmin']);
+
+		if ($level != 'siswa' && !$is_guru_or_admin) {
 			echo json_encode(['status' => false, 'message' => 'Unauthorized']);
 			return;
 		}
@@ -1482,7 +1551,21 @@ class Home extends CI_Controller
 		}
 
 		if ($this->Materi_model->insert_materi_respon($data)) {
-			echo json_encode(['status' => true, 'message' => 'Data berhasil disimpan']);
+			// Otomatis tandai materi selesai jika siswa berhasil mengumpulkan respon/tugas
+			$exists_selesai = $this->db->get_where('tbl_materi_selesai', [
+				'materi_id' => $materi_id,
+				'siswa_nim' => $siswa_nim
+			])->row();
+
+			if (!$exists_selesai) {
+				$this->db->insert('tbl_materi_selesai', [
+					'materi_id' => $materi_id,
+					'siswa_nim' => $siswa_nim,
+					'created_at' => date('Y-m-d H:i:s')
+				]);
+			}
+
+			echo json_encode(['status' => true, 'message' => 'Jawaban & respon materi berhasil dikumpulkan!']);
 		} else {
 			error_log("Database Error: " . $this->db->error()['message']);
 			echo json_encode(['status' => false, 'message' => 'Gagal menyimpan ke database.']);
@@ -1539,6 +1622,26 @@ class Home extends CI_Controller
 			$this->session->set_flashdata('error', 'Kuis susulan ini hanya untuk siswa yang belum mengikuti ujian utama.');
 			redirect('home/kuis_siswa/' . $data['kuis']->jadwal_id);
 			return;
+		}
+
+		// Validasi Jadwal Waktu Kuis Siswa
+		$now = date('Y-m-d H:i:s');
+		$has_remedial = $this->db->where('kuis_id', $kuis_id)
+			->where('siswa_nim', $nim)
+			->where('waktu_selesai_remedial >=', $now)
+			->count_all_results('tbl_kuis_remedial') > 0;
+
+		if (!$has_remedial) {
+			if (!empty($data['kuis']->waktu_mulai) && $now < $data['kuis']->waktu_mulai) {
+				$this->session->set_flashdata('error', 'Kuis belum dibuka! Jadwal kuis dimulai pada: ' . date('d M Y, H:i', strtotime($data['kuis']->waktu_mulai)) . ' WIB.');
+				redirect('home');
+				return;
+			}
+			if (!empty($data['kuis']->waktu_selesai) && $now > $data['kuis']->waktu_selesai) {
+				$this->session->set_flashdata('error', 'Waktu pengerjaan kuis telah berakhir pada: ' . date('d M Y, H:i', strtotime($data['kuis']->waktu_selesai)) . ' WIB.');
+				redirect('home');
+				return;
+			}
 		}
 
 		$status = $this->Kuis_model->check_siswa_quiz_status($kuis_id, $nim);
@@ -1600,6 +1703,69 @@ class Home extends CI_Controller
 		$this->load->view('footer', $data);
 	}
 
+	private function _ensure_kuis_hasil_pelanggaran_cols()
+	{
+		if (!$this->db->table_exists('tbl_kuis_hasil')) {
+			return;
+		}
+		if (!$this->db->field_exists('jumlah_pelanggaran', 'tbl_kuis_hasil')) {
+			$this->db->query("ALTER TABLE tbl_kuis_hasil ADD COLUMN jumlah_pelanggaran INT(4) NOT NULL DEFAULT 0");
+		}
+		if (!$this->db->field_exists('log_pelanggaran', 'tbl_kuis_hasil')) {
+			$this->db->query("ALTER TABLE tbl_kuis_hasil ADD COLUMN log_pelanggaran TEXT NULL");
+		}
+	}
+
+	public function catat_pelanggaran_kuis()
+	{
+		if ($this->session->userdata('level') != 'siswa') {
+			$this->output->set_content_type('application/json')->set_output(json_encode(['status' => false]));
+			return;
+		}
+
+		$this->_ensure_kuis_hasil_pelanggaran_cols();
+
+		$kuis_id = (int) $this->input->post('kuis_id');
+		$jumlah = max(1, (int) $this->input->post('jumlah_pelanggaran'));
+		$alasan = trim((string) $this->input->post('alasan', TRUE)) ?: 'Terdeteksi meninggalkan halaman ujian';
+		$nim = (string) $this->session->userdata('username');
+		$now = date('Y-m-d H:i:s');
+
+		$this->load->model('Kuis_model');
+		$status = $this->Kuis_model->check_siswa_quiz_status($kuis_id, $nim);
+
+		$existing_log = [];
+		if ($status && !empty($status->log_pelanggaran)) {
+			$decoded = json_decode((string) $status->log_pelanggaran, true);
+			if (is_array($decoded)) {
+				$existing_log = $decoded;
+			}
+		}
+		$existing_log[] = [
+			'waktu'  => $now,
+			'alasan' => $alasan,
+		];
+
+		if ($status) {
+			$prev_count = isset($status->jumlah_pelanggaran) ? (int) $status->jumlah_pelanggaran : 0;
+			$this->db->where('id', $status->id)->update('tbl_kuis_hasil', [
+				'jumlah_pelanggaran' => max($prev_count + 1, $jumlah),
+				'log_pelanggaran'    => json_encode($existing_log, JSON_UNESCAPED_UNICODE),
+			]);
+		} else {
+			$this->db->insert('tbl_kuis_hasil', [
+				'kuis_id'            => $kuis_id,
+				'siswa_nim'          => $nim,
+				'status'             => 'proses',
+				'waktu_mulai'        => $now,
+				'jumlah_pelanggaran' => $jumlah,
+				'log_pelanggaran'    => json_encode($existing_log, JSON_UNESCAPED_UNICODE),
+			]);
+		}
+
+		$this->output->set_content_type('application/json')->set_output(json_encode(['status' => true]));
+	}
+
 	public function diskualifikasi_kuis()
 	{
 		if ($this->session->userdata('level') != 'siswa') {
@@ -1607,8 +1773,10 @@ class Home extends CI_Controller
 			return;
 		}
 
+		$this->_ensure_kuis_hasil_pelanggaran_cols();
 		$kuis_id = $this->input->post('kuis_id');
 		$jawaban = $this->input->post('jawaban');
+		$jumlah_pelanggaran = (int) $this->input->post('jumlah_pelanggaran');
 		$nim = $this->session->userdata('username');
 		$now = date('Y-m-d H:i:s');
 
@@ -1635,6 +1803,10 @@ class Home extends CI_Controller
 			if ($status_akhir == 'diskualifikasi') {
 				$update_data['skor'] = 0;
 				$update_data['waktu_selesai'] = $now;
+			}
+			if ($jumlah_pelanggaran > 0) {
+				$prev_p = isset($status->jumlah_pelanggaran) ? (int) $status->jumlah_pelanggaran : 0;
+				$update_data['jumlah_pelanggaran'] = max($prev_p, $jumlah_pelanggaran);
 			}
 			$ok = $this->db->update('tbl_kuis_hasil', $update_data);
 		} else {
@@ -1710,8 +1882,10 @@ class Home extends CI_Controller
 			return;
 		}
 
+		$this->_ensure_kuis_hasil_pelanggaran_cols();
 		$kuis_id = $this->input->post('kuis_id');
 		$jawaban = $this->input->post('jawaban');
+		$jumlah_pelanggaran = (int) $this->input->post('jumlah_pelanggaran');
 		$nim = $this->session->userdata('username');
 
 		$this->load->model('Kuis_model');
@@ -1770,7 +1944,7 @@ class Home extends CI_Controller
 				if ($user_ans !== null) {
 					$has_options = (!empty($s->opsi_a) || !empty($s->opsi_b));
 					if (($s->tipe_soal == 'pilihan_ganda' && $has_options) || $s->tipe_soal == 'benar_salah') {
-						if ($user_ans == $s->jawaban_benar) $point = $bobot;
+						if (strtoupper(trim((string)$user_ans)) === strtoupper(trim((string)$s->jawaban_benar))) $point = $bobot;
 					} elseif ($s->tipe_soal == 'ceklis') {
 						if (is_array($user_ans)) {
 							// Bersihkan spasi dan pastikan huruf besar (A, B, C)
@@ -1842,12 +2016,19 @@ class Home extends CI_Controller
 			}
 		}
 
+		$this->_ensure_kuis_hasil_pelanggaran_cols();
+		$jumlah_pelanggaran = (int) $this->input->post('jumlah_pelanggaran');
+		$existing_hasil = $this->db->get_where('tbl_kuis_hasil', ['kuis_id' => $kuis_id, 'siswa_nim' => $nim])->row();
+		$prev_pelanggaran = ($existing_hasil && isset($existing_hasil->jumlah_pelanggaran)) ? (int) $existing_hasil->jumlah_pelanggaran : 0;
+		$final_pelanggaran = max($prev_pelanggaran, $jumlah_pelanggaran);
+
 		$this->db->where(['kuis_id' => $kuis_id, 'siswa_nim' => $nim]);
 		$this->db->update('tbl_kuis_hasil', [
 			'skor' => $skor,
 			'jawaban_json' => json_encode($jawaban),
 			'status' => $status_akhir,
-			'waktu_selesai' => date('Y-m-d H:i:s')
+			'waktu_selesai' => date('Y-m-d H:i:s'),
+			'jumlah_pelanggaran' => $final_pelanggaran
 		]);
 
 		$show_nilai = $kuis && isset($kuis->tampilkan_nilai) && (int) $kuis->tampilkan_nilai === 1;

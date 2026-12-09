@@ -330,9 +330,353 @@ class Kokurikuler extends CI_Controller
         $data['hafalan_status'] = $hafalan_status;
         $data['tahun_id'] = $tahun_id;
 
+        $this->_ensure_nilai_rapor_table();
+        $data['laporan_rapor'] = $this->db->get_where('tbl_kokurikuler_nilai_rapor', [
+            'rombel_id' => $rombel_id,
+            'tahun_id' => $tahun_id
+        ])->result();
+        $report_sources = $this->_get_koku_report_sources($tahun_id, $rombel_id);
+        $data['report_scores'] = $this->_calculate_report_scores($students, $report_sources);
+
         $this->load->view('head', $data);
         $this->load->view('kokurikuler/input_nilai', $data);
         $this->load->view('footer', $data);
+    }
+
+    private function _ensure_nilai_rapor_table()
+    {
+        $this->db->query("CREATE TABLE IF NOT EXISTS tbl_kokurikuler_nilai_rapor (
+            id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+            tahun_id INT NOT NULL,
+            rombel_id INT NOT NULL,
+            nim VARCHAR(30) NOT NULL,
+            kategori VARCHAR(30) NOT NULL DEFAULT '',
+            literasi_skor TINYINT NULL,
+            numerasi_skor TINYINT NULL,
+            dimensi_lulusan TEXT NULL,
+            tema_kegiatan VARCHAR(255) NULL,
+            deskripsi TEXT NULL,
+            updated_at DATETIME NOT NULL,
+            PRIMARY KEY (id),
+            UNIQUE KEY uq_kokurikuler_rapor_siswa (tahun_id, rombel_id, nim)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+        // Upgrade rows created by earlier versions of the report form.
+        if (!$this->db->field_exists('literasi_skor', 'tbl_kokurikuler_nilai_rapor')) {
+            $this->db->query('ALTER TABLE tbl_kokurikuler_nilai_rapor ADD literasi_skor TINYINT NULL AFTER kategori');
+        }
+        if (!$this->db->field_exists('numerasi_skor', 'tbl_kokurikuler_nilai_rapor')) {
+            $this->db->query('ALTER TABLE tbl_kokurikuler_nilai_rapor ADD numerasi_skor TINYINT NULL AFTER literasi_skor');
+        }
+    }
+
+    /** Convert every entered meeting observation to the 3–5 report rubric. */
+    private function _get_koku_quiz_details($tahun_id, $rombel_id = null)
+    {
+        $rows = $this->db->select('h.siswa_nim, h.skor, k.id AS kuis_id, k.judul, k.koku_kategori')
+            ->from('tbl_kuis_hasil h')
+            ->join('tbl_kuis k', 'k.id = h.kuis_id')
+            ->join('tbl_siswa s', 's.nim = h.siswa_nim')
+            ->join('tbl_rombel r', 'r.rombel_id = s.rombel_id')
+            ->where('k.is_koku', 1)
+            ->where('k.koku_tahun_id', (int) $tahun_id)
+            ->where('r.tahun_id', (int) $tahun_id)
+            ->where('s.status', '1')
+            ->where('h.status', 'selesai')
+            ->where('h.skor >=', 0)
+            ->where('h.skor <=', 100);
+        if ($rombel_id !== null) {
+            $this->db->where('s.rombel_id', (int) $rombel_id);
+        }
+        $this->db->group_start()
+            ->where('k.koku_rombel IS NULL', null, false)
+            ->or_where('k.koku_rombel', '');
+        if ($rombel_id !== null) {
+            $this->db->or_where('FIND_IN_SET(' . (int) $rombel_id . ', k.koku_rombel) >', 0, false);
+        } else {
+            $this->db->or_where('FIND_IN_SET(s.rombel_id, k.koku_rombel) >', 0, false);
+        }
+        $rows = $this->db->group_end()->get()->result();
+
+        $details = [];
+        foreach ($rows as $row) {
+            $category = strtolower(trim((string) $row->koku_kategori));
+            if ($category !== 'literasi' && $category !== 'numerasi') continue;
+            $details[$row->siswa_nim][$category][] = [
+                'kuis_id' => (int) $row->kuis_id,
+                'judul' => (string) $row->judul,
+                'skor' => (float) $row->skor,
+                'arsip' => false
+            ];
+        }
+
+        // Keep the recovered Numerasi Quis 1 results visible even though its parent quiz row was deleted.
+        if (!$this->db->get_where('tbl_kuis', ['id' => 250])->row()) {
+            $archived_rows = $this->db->select('h.siswa_nim, h.skor')
+                ->from('tbl_kuis_hasil h')
+                ->join('tbl_siswa s', 's.nim = h.siswa_nim')
+                ->join('tbl_rombel r', 'r.rombel_id = s.rombel_id')
+                ->where('h.kuis_id', 250)
+                ->where('h.status', 'selesai')
+                ->where('h.skor >=', 0)
+                ->where('h.skor <=', 100)
+                ->where('s.status', '1')
+                ->where('r.tahun_id', (int) $tahun_id);
+            if ($rombel_id !== null) {
+                $this->db->where('s.rombel_id', (int) $rombel_id);
+            }
+            foreach ($this->db->get()->result() as $row) {
+                $details[$row->siswa_nim]['numerasi'][] = [
+                    'kuis_id' => 250,
+                    'judul' => 'Numerasi Quis 1',
+                    'skor' => (float) $row->skor,
+                    'arsip' => true
+                ];
+            }
+        }
+        return $details;
+    }
+
+    private function _get_koku_report_sources($tahun_id, $rombel_id = null)
+    {
+        $this->load->model('Numerasi_model');
+        $allowed_rombels = $rombel_id === null ? [] : [(int) $rombel_id];
+        $literasi_rows = $this->Numerasi_model->get_rekap_literasi_all_siswa($allowed_rombels);
+        $numerasi_rows = $this->Numerasi_model->get_rekap_all_siswa($allowed_rombels);
+        $literasi = [];
+        $numerasi = [];
+        foreach ($literasi_rows as $row) {
+            $literasi[$row->nim] = $row->literasi_data;
+        }
+        foreach ($numerasi_rows as $row) {
+            $numerasi[$row->nim] = [
+                'tuntas_count' => (int) $row->tuntas_count,
+                'observed' => !empty($row->numerasi_observed)
+            ];
+        }
+
+        $quiz_details = $this->_get_koku_quiz_details($tahun_id, $rombel_id);
+        $quiz_scores = [];
+        foreach ($quiz_details as $nim => $categories) {
+            foreach ($categories as $category => $items) {
+                foreach ($items as $item) $quiz_scores[$nim][$category][] = (float) $item['skor'];
+            }
+        }
+
+        return [
+            'literasi' => $literasi,
+            'numerasi' => $numerasi,
+            'quizzes' => $quiz_scores,
+            'quiz_details' => $quiz_details
+        ];
+    }
+
+    public function rekap_nilai_rapor()
+    {
+        if ($this->session->userdata('level') !== 'administrator') {
+            show_error('Halaman rekap seluruh kelas hanya dapat diakses administrator.', 403);
+            return;
+        }
+
+        $tahun_aktif = $this->db->get_where('tbl_tahunajaran', ['status' => 'Aktif'])->row();
+        $tahun_id = $tahun_aktif ? (int) $tahun_aktif->tahun_id : 0;
+        $students = $this->db->select('s.nim, s.nisn, s.nama, s.jenis_kelamin, s.rombel_id, r.rombel_nama')
+            ->from('tbl_siswa s')
+            ->join('tbl_rombel r', 'r.rombel_id = s.rombel_id')
+            ->where('s.status', '1')
+            ->where('r.tahun_id', $tahun_id)
+            ->order_by("CASE WHEN r.kelas = 'X' THEN 1 WHEN r.kelas = 'XI' THEN 2 WHEN r.kelas = 'XII' THEN 3 ELSE 4 END", 'ASC')
+            ->order_by('r.no_urut', 'ASC')
+            ->order_by('s.nama', 'ASC')
+            ->get()->result();
+
+        $this->_ensure_nilai_rapor_table();
+        $saved_rows = $this->db->get_where('tbl_kokurikuler_nilai_rapor', ['tahun_id' => $tahun_id])->result();
+        $saved_map = [];
+        foreach ($saved_rows as $row) {
+            $saved_map[$row->nim] = $row;
+        }
+
+        $data['tahun_aktif'] = $tahun_aktif;
+        $data['students'] = $students;
+        $report_sources = $this->_get_koku_report_sources($tahun_id);
+        $data['report_scores'] = $this->_calculate_report_scores($students, $report_sources);
+        $data['literasi_rekap'] = $report_sources['literasi'];
+        $data['numerasi_rekap'] = $report_sources['numerasi'];
+        $data['quiz_details'] = $report_sources['quiz_details'];
+        $data['saved_reports'] = $saved_map;
+        $this->load->view('head', $data);
+        $this->load->view('kokurikuler/rekap_nilai_rapor', $data);
+        $this->load->view('footer', $data);
+    }
+
+    private function _calculate_report_scores($students, $sources)
+    {
+        $literasi_map = $sources['literasi'] ?? [];
+        $numerasi_map = $sources['numerasi'] ?? [];
+        $quiz_scores = $sources['quizzes'] ?? [];
+        $scores = [];
+        foreach ($students as $student) {
+            $literasi_raw = [];
+            $literasi_rekap = $literasi_map[$student->nim] ?? null;
+            if (is_array($literasi_rekap) && isset($literasi_rekap['skor_akhir']) && is_numeric($literasi_rekap['skor_akhir'])) {
+                $literasi_raw[] = (float) $literasi_rekap['skor_akhir'];
+            }
+            $numerasi_rekap = $numerasi_map[$student->nim] ?? null;
+            $numerasi_rekap_scores = [];
+            if (!empty($numerasi_rekap['observed'])) {
+                $tuntas = (int) ($numerasi_rekap['tuntas_count'] ?? 0);
+                $numerasi_rekap_scores[] = $tuntas >= 7 ? 5 : ($tuntas >= 4 ? 4 : 3);
+            }
+            $student_quizzes = $quiz_scores[$student->nim] ?? [];
+            foreach (($student_quizzes['literasi'] ?? []) as $quiz_score) {
+                $literasi_raw[] = (float) $quiz_score;
+            }
+            foreach (($student_quizzes['numerasi'] ?? []) as $quiz_score) {
+                $quiz_score = (float) $quiz_score;
+                $numerasi_rekap_scores[] = $quiz_score >= 85 ? 5 : ($quiz_score >= 70 ? 4 : 3);
+            }
+
+            $literasi_average = count($literasi_raw) ? array_sum($literasi_raw) / count($literasi_raw) : null;
+            $numerasi_average = count($numerasi_rekap_scores) ? array_sum($numerasi_rekap_scores) / count($numerasi_rekap_scores) : null;
+            $literasi_level = $literasi_average === null ? null : ($literasi_average >= 85 ? 5 : ($literasi_average >= 70 ? 4 : 3));
+            $numerasi_level = $numerasi_average === null ? null : (int) round($numerasi_average, 0, PHP_ROUND_HALF_UP);
+
+            $final_level = null;
+            $needs_review = false;
+            if ($literasi_level !== null && $numerasi_level !== null) {
+                if ($literasi_level === 5 && $numerasi_level === 5) {
+                    $final_level = 5;
+                } elseif ($literasi_level >= 4 && $numerasi_level >= 4) {
+                    $final_level = 4;
+                } elseif (($literasi_level === 5 && $numerasi_level === 3) || ($literasi_level === 3 && $numerasi_level === 5)) {
+                    $final_level = 4;
+                    $needs_review = true;
+                } else {
+                    $final_level = 3;
+                }
+            }
+
+            $scores[$student->nim] = [
+                'literasi_raw' => $literasi_average,
+                'numerasi_raw' => $numerasi_average,
+                'literasi_skor' => $literasi_level,
+                'numerasi_skor' => $numerasi_level,
+                'kategori' => $final_level === null ? '' : ($final_level === 5 ? 'Sangat Baik' : ($final_level === 4 ? 'Baik' : 'Cukup Baik')),
+                'needs_review' => $needs_review,
+                'literasi_rekap_count' => isset($literasi_rekap['skor_akhir']) ? 1 : 0,
+                'literasi_quiz_count' => count($student_quizzes['literasi'] ?? []),
+                'numerasi_rekap_count' => !empty($numerasi_rekap['observed']) ? 1 : 0,
+                'numerasi_quiz_count' => count($student_quizzes['numerasi'] ?? [])
+            ];
+        }
+        return $scores;
+    }
+
+    public function ajax_simpan_nilai_rapor()
+    {
+        if (!$this->input->is_ajax_request()) {
+            show_404();
+            return;
+        }
+
+        $rombel_id = (int) $this->input->post('rombel_id');
+        $tahun_id = (int) $this->input->post('tahun_id');
+        $rombel = $this->db->get_where('tbl_rombel', ['rombel_id' => $rombel_id])->row();
+        $tahun_aktif = $this->db->get_where('tbl_tahunajaran', ['status' => 'Aktif'])->row();
+        if (!$rombel || !$tahun_aktif || (int) $tahun_aktif->tahun_id !== $tahun_id) {
+            show_error('Data kelas atau tahun ajaran tidak valid.', 400);
+            return;
+        }
+
+        $user_roles = [
+            strtolower((string) $this->session->userdata('level')),
+            strtolower((string) $this->session->userdata('current_role'))
+        ];
+        if (array_intersect($user_roles, ['admin', 'superadmin', 'administrator'])) {
+            // Administrators may save reports for every class.
+        } elseif (in_array('guru', $user_roles, true) || in_array('guru_umum', $user_roles, true)) {
+            $guru = $this->Guru_model->get_guru_by_nip($this->session->userdata('username'));
+            $guru_id = $guru ? (is_array($guru) ? $guru['guru_id'] : $guru->guru_id) : 0;
+            $assigned = $guru_id ? $this->db->get_where('tbl_kokurikuler_tugas', [
+                'rombel_id' => $rombel_id,
+                'guru_id' => $guru_id
+            ])->row() : null;
+            if (!$assigned) {
+                show_error('Anda tidak memiliki hak akses ke kelas ini.', 403);
+                return;
+            }
+        } else {
+            show_error('Akses ditolak.', 403);
+            return;
+        }
+
+        $rows = json_decode((string) $this->input->post('rows'), true);
+        if (!is_array($rows)) {
+            show_error('Data laporan tidak valid.', 400);
+            return;
+        }
+
+        $allowed = ['Sangat Baik', 'Baik', 'Cukup Baik'];
+        $students = $this->db->where(['rombel_id' => $rombel_id, 'status' => '1'])->get('tbl_siswa')->result();
+        $journal_rows = $this->db->get_where('tbl_kokurikuler_jurnal_mingguan', [
+            'rombel_id' => $rombel_id,
+            'tahun_id' => $tahun_id
+        ])->result();
+        $journal_map = [];
+        foreach ($journal_rows as $journal_row) {
+            $journal_map[$journal_row->nim][$journal_row->minggu_ke] = $journal_row;
+        }
+        $report_sources = $this->_get_koku_report_sources($tahun_id, $rombel_id);
+        $score_map = $this->_calculate_report_scores($students, $report_sources);
+        $this->_ensure_nilai_rapor_table();
+        $this->db->trans_start();
+        foreach ($rows as $item) {
+            if (!is_array($item) || empty($item['nim'])) {
+                continue;
+            }
+            $student = $this->db->get_where('tbl_siswa', [
+                'nim' => (string) $item['nim'],
+                'rombel_id' => $rombel_id,
+                'status' => '1'
+            ])->row();
+            if (!$student) {
+                continue;
+            }
+
+            $score = $score_map[$student->nim] ?? null;
+            $kategori = $score && in_array($score['kategori'], $allowed, true) ? $score['kategori'] : '';
+            $dimensi = trim(strip_tags((string) ($item['dimensi'] ?? '')));
+            $tema = trim(strip_tags((string) ($item['tema'] ?? '')));
+            $deskripsi = '';
+            if ($kategori !== '' && $dimensi !== '' && $tema !== '') {
+                $deskripsi = 'Ananda ' . trim((string) $student->nama)
+                    . ' menunjukkan perkembangan perilaku yang ' . $kategori
+                    . ', terutama pada dimensi lulusan: ' . $dimensi
+                    . ', yang diamati selama kegiatan kokurikuler dengan tema kegiatan: "' . $tema
+                    . '". Terus lanjutkan dedikasi dan inisiatif positif ini untuk mencapai potensi terbaik!';
+            }
+
+            $this->db->replace('tbl_kokurikuler_nilai_rapor', [
+                'tahun_id' => $tahun_id,
+                'rombel_id' => $rombel_id,
+                'nim' => (string) $student->nim,
+                'kategori' => $kategori,
+                'literasi_skor' => $score['literasi_skor'] ?? null,
+                'numerasi_skor' => $score['numerasi_skor'] ?? null,
+                'dimensi_lulusan' => $dimensi,
+                'tema_kegiatan' => $tema,
+                'deskripsi' => $deskripsi,
+                'updated_at' => date('Y-m-d H:i:s')
+            ]);
+        }
+        $this->db->trans_complete();
+
+        $ok = $this->db->trans_status();
+        $this->output->set_content_type('application/json')->set_output(json_encode([
+            'status' => $ok ? 'success' : 'error',
+            'message' => $ok ? 'Laporan nilai rapor berhasil disimpan.' : 'Gagal menyimpan laporan nilai rapor.'
+        ]));
     }
 
     /**
@@ -909,6 +1253,28 @@ class Kokurikuler extends CI_Controller
 
         $this->load->model('Kuis_model');
         $data['quizzes'] = $this->Kuis_model->get_all_koku_quizzes($tahun_id);
+        if ($this->session->userdata('level') === 'administrator') {
+            $quiz_250_exists = false;
+            foreach ($data['quizzes'] as $quiz) {
+                if ((int) $quiz->id === 250) $quiz_250_exists = true;
+            }
+            if (!$quiz_250_exists) {
+                $archive = $this->db->select("COUNT(DISTINCT h.siswa_nim) AS total_peserta, COUNT(DISTINCT IF(h.status = 'selesai', h.siswa_nim, NULL)) AS peserta_selesai, COUNT(DISTINCT s.rombel_id) AS total_kelas, MIN(h.created_at) AS pengerjaan_pertama, MAX(h.created_at) AS pengerjaan_terakhir", false)
+                    ->from('tbl_kuis_hasil h')
+                    ->join('tbl_siswa s', 's.nim = h.siswa_nim', 'left')
+                    ->where('h.kuis_id', 250)
+                    ->get()->row();
+                if ($archive && (int) $archive->total_peserta > 0) {
+                    $archive->id = 250;
+                    $archive->judul = 'Numerasi Quis 1';
+                    $archive->koku_kategori = 'Numerasi';
+                    $archive->pembuat = 'Arsip kuis terhapus';
+                    $archive->total_soal = 0;
+                    $archive->arsip_terhapus = true;
+                    array_unshift($data['quizzes'], $archive);
+                }
+            }
+        }
         $data['tahun_id'] = $tahun_id;
         $data['rombel_list'] = $this->db->get_where('tbl_rombel', ['tahun_id' => $tahun_id])->result();
 
@@ -1022,8 +1388,11 @@ class Kokurikuler extends CI_Controller
         }
 
         $this->load->model('Kuis_model');
-        $this->Kuis_model->delete_kuis($id);
-        $this->session->set_flashdata('success', 'Quiz Ko-kurikuler berhasil dihapus.');
+        if ($this->Kuis_model->delete_kuis($id)) {
+            $this->session->set_flashdata('success', 'Quiz Ko-kurikuler berhasil dihapus.');
+        } else {
+            $this->session->set_flashdata('error', 'Quiz tidak dapat dihapus karena tidak ditemukan atau sudah memiliki data pengerjaan siswa.');
+        }
         redirect('kokurikuler/kelola_quiz');
     }
 

@@ -192,12 +192,11 @@
                 <table id="tableMapel" class="table table-hover align-middle mb-0" style="width:100%">
                     <thead>
                         <tr>
-                            <th class="text-center" style="width: 50px;">#</th>
+                            <th class="text-center" style="width: 70px;">#</th>
                             <th class="text-start">Informasi Mata Pelajaran</th>
-                            <th class="text-center">Kategori Kurikulum</th>
-                            <th class="text-center">Tampil di Rapor (PSAS/PSAT)</th>
-                            <th class="text-center" style="width: 100px;">No. Urut</th>
-                            <th style="width: 130px;" class="text-center">Aksi</th>
+                            <th class="text-center">Tipe / Status</th>
+                            <th class="text-center">Urutan Eraport</th>
+                            <th style="width: 150px;" class="text-center">Aksi</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -207,7 +206,6 @@
                         foreach ($mapel as $m): 
                             $initials = strtoupper(substr($m->nama_mapel, 0, 2));
                             $color = $colors[array_rand($colors)];
-                            $is_rap = (isset($m->is_raport) && $m->is_raport == 1);
                         ?>
                                 <tr>
                                     <td class="text-center fw-bold text-muted"><?= $no++ ?></td>
@@ -221,45 +219,28 @@
                                                 <div class="text-muted extra-small d-flex align-items-center gap-1">
                                                     <i class="bi bi-hash"></i> <?= htmlspecialchars($m->kode_mapel ?: '-') ?>
                                                     <span class="mx-1 text-light">|</span>
-                                                    <i class="bi bi-clock-history"></i> <?= ($m->jp ?: 0) ?> JP
+                                                    <i class="bi bi-book"></i> Kurikulum Nasional
                                                 </div>
                                             </div>
                                         </div>
                                     </td>
                                     <td class="text-center">
-                                        <span class="badge bg-primary bg-opacity-10 text-primary rounded-pill px-3 py-2 fw-semibold" style="font-size: 0.72rem;">
-                                            <?= htmlspecialchars($m->kelompok ?: 'Wajib') ?>
+                                        <span class="badge bg-success bg-opacity-10 text-success rounded-pill px-3 py-2" style="font-size: 0.65rem;">
+                                            <i class="bi bi-check-circle-fill me-1"></i> AKTIF
                                         </span>
                                     </td>
                                     <td class="text-center">
-                                        <button type="button" class="btn btn-sm <?= $is_rap ? 'btn-outline-success' : 'btn-outline-secondary' ?> rounded-pill px-3 py-1 btn-toggle-raport fw-bold" 
-                                            data-id="<?= $m->id ?>" 
-                                            data-status="<?= $is_rap ? 1 : 0 ?>" 
-                                            title="Klik untuk ubah apakah mapel ini masuk nilai rapor atau tidak"
-                                            style="font-size: 0.75rem;">
-                                            <i class="bi <?= $is_rap ? 'bi-check-circle-fill' : 'bi-slash-circle' ?> me-1"></i>
-                                            <span class="status-label"><?= $is_rap ? 'Masuk Rapor' : 'Bukan Mapel Rapor' ?></span>
-                                        </button>
-                                    </td>
-                                    <td class="text-center">
-                                        <span class="badge bg-light text-dark border rounded-pill px-3 py-1" style="font-size: 0.75rem; font-weight: 600;">
-                                            <i class="bi bi-sort-numeric-down me-1 text-muted"></i> <?= $m->no_urut ?>
+                                        <span class="badge bg-primary bg-opacity-10 text-primary rounded-pill px-3 py-2" style="font-size: 0.75rem; font-weight: 600;">
+                                            <i class="bi bi-sort-numeric-down me-1"></i> <?= $m->no_urut ?>
                                         </span>
                                     </td>
                                     <td class="text-center">
                                         <div class="d-flex gap-2 justify-content-center">
                                             <button class="btn btn-warning btn-sm rounded-pill px-3 shadow-sm btn-edit text-white" 
-                                                data-id="<?= $m->id ?>" 
-                                                data-nama="<?= htmlspecialchars($m->nama_mapel) ?>" 
-                                                data-kode="<?= htmlspecialchars($m->kode_mapel) ?>" 
-                                                data-urut="<?= $m->no_urut ?>"
-                                                data-raport="<?= $m->is_raport !== null ? $m->is_raport : 1 ?>"
-                                                data-kelompok="<?= htmlspecialchars($m->kelompok ?: 'Wajib') ?>"
-                                                data-jp="<?= $m->jp ?: 0 ?>"
-                                                title="Edit Mapel">
+                                                data-id="<?= $m->id ?>" data-nama="<?= $m->nama_mapel ?>" data-kode="<?= $m->kode_mapel ?>" data-urut="<?= $m->no_urut ?>">
                                                 <i class="bi bi-pencil-square"></i>
                                             </button>
-                                            <a href="<?= base_url('akademik/delete_mapel/' . $m->id) ?>" class="btn btn-danger btn-sm rounded-pill px-3 shadow-sm btn-delete" title="Hapus Mapel">
+                                            <a href="<?= base_url('akademik/delete_mapel/' . $m->id) ?>" class="btn btn-danger btn-sm rounded-pill px-3 shadow-sm btn-delete">
                                                 <i class="bi bi-trash3-fill"></i>
                                             </a>
                                         </div>
@@ -292,59 +273,25 @@
                 </div>
                 <div class="modal-body p-4">
                     <input type="hidden" name="id" id="mapel_id">
-                    
-                    <div class="mb-3">
+                    <div class="mb-4">
+                        <label class="form-label fw-bold text-dark">Kode Mapel <small class="text-muted">(Opsional)</small></label>
+                        <div class="input-group">
+                            <span class="input-group-text bg-light border-0"><i class="bi bi-hash"></i></span>
+                            <input type="text" class="form-control border-light bg-light" name="kode_mapel" id="kode_mapel" placeholder="Contoh: MM, IPA" style="border-radius: 0 12px 12px 0;">
+                        </div>
+                    </div>
+                    <div class="mb-4">
                         <label class="form-label fw-bold text-dark">Nama Mata Pelajaran <span class="text-danger">*</span></label>
                         <div class="input-group">
                             <span class="input-group-text bg-light border-0"><i class="bi bi-journal-text"></i></span>
                             <input type="text" class="form-control border-light bg-light" name="nama_mapel" id="nama_mapel" required placeholder="Contoh: Matematika" style="border-radius: 0 12px 12px 0;">
                         </div>
                     </div>
-
-                    <div class="row g-3 mb-3">
-                        <div class="col-md-6">
-                            <label class="form-label fw-bold text-dark">Kode Mapel <small class="text-muted">(Opsional)</small></label>
-                            <div class="input-group">
-                                <span class="input-group-text bg-light border-0"><i class="bi bi-hash"></i></span>
-                                <input type="text" class="form-control border-light bg-light" name="kode_mapel" id="kode_mapel" placeholder="Contoh: MTK" style="border-radius: 0 12px 12px 0;">
-                            </div>
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label fw-bold text-dark">Jumlah Jam (JP)</label>
-                            <div class="input-group">
-                                <span class="input-group-text bg-light border-0"><i class="bi bi-clock"></i></span>
-                                <input type="number" class="form-control border-light bg-light" name="jp" id="jp" min="0" placeholder="2" style="border-radius: 0 12px 12px 0;">
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="mb-3">
-                        <label class="form-label fw-bold text-dark">Status Rapor Siswa <span class="text-danger">*</span></label>
-                        <select class="form-select border-light bg-light" name="is_raport" id="is_raport" style="border-radius: 12px;" required>
-                            <option value="1">✅ Masuk Rapor Resmi (Mata Pelajaran Akademik)</option>
-                            <option value="0">❌ Bukan Mapel Rapor (Keputrian, Kewalikelasan, PPP, BK, dll)</option>
-                        </select>
-                        <small class="text-muted d-block mt-1" style="font-size: 0.75rem;">
-                            Pilih <b>"Bukan Mapel Rapor"</b> agar tidak dicetak pada buku nilai/rapor PSAS/PSAT peserta didik.
-                        </small>
-                    </div>
-
-                    <div class="row g-3 mb-0">
-                        <div class="col-md-6">
-                            <label class="form-label fw-bold text-dark">Kelompok / Kategori</label>
-                            <select class="form-select border-light bg-light" name="kelompok" id="kelompok" style="border-radius: 12px;">
-                                <option value="Wajib">Wajib (Nasional)</option>
-                                <option value="Pilihan">Pilihan / Peminatan</option>
-                                <option value="Muatan Lokal">Muatan Lokal</option>
-                                <option value="Pembiasaan">Pembiasaan & Karakter</option>
-                            </select>
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label fw-bold text-dark">No. Urut Eraport</label>
-                            <div class="input-group">
-                                <span class="input-group-text bg-light border-0"><i class="bi bi-sort-numeric-down"></i></span>
-                                <input type="number" class="form-control border-light bg-light" name="no_urut" id="no_urut" min="0" placeholder="1, 2, ..." style="border-radius: 0 12px 12px 0;">
-                            </div>
+                    <div class="mb-0">
+                        <label class="form-label fw-bold text-dark">No. Urut Eraport <small class="text-muted">(Opsional / Acuan Tampilan)</small></label>
+                        <div class="input-group">
+                            <span class="input-group-text bg-light border-0"><i class="bi bi-sort-numeric-down"></i></span>
+                            <input type="number" class="form-control border-light bg-light" name="no_urut" id="no_urut" min="0" placeholder="Contoh: 1, 2, 3" style="border-radius: 0 12px 12px 0;">
                         </div>
                     </div>
                 </div>
@@ -438,90 +385,34 @@
                 }
             },
             columnDefs: [
-                { className: "text-center", targets: [0, 2, 3, 4, 5] }
+                { className: "text-center", targets: [0, 2, 3, 4] }
             ]
         });
 
         // Edit Button Logic
-        $(document).on('click', '.btn-edit', function () {
+        $('.btn-edit').on('click', function () {
             const id = $(this).data('id');
             const nama = $(this).data('nama');
             const kode = $(this).data('kode');
             const urut = $(this).data('urut');
-            const raport = $(this).data('raport');
-            const kelompok = $(this).data('kelompok');
-            const jp = $(this).data('jp');
 
             $('#modalTitle').text('Edit Mata Pelajaran');
             $('#mapel_id').val(id);
             $('#nama_mapel').val(nama);
             $('#kode_mapel').val(kode);
             $('#no_urut').val(urut);
-            $('#is_raport').val(raport !== undefined ? raport : 1);
-            $('#kelompok').val(kelompok || 'Wajib');
-            $('#jp').val(jp || '');
             $('#modalMapel').modal('show');
-        });
-
-        // Toggle Masuk Rapor via AJAX
-        $(document).on('click', '.btn-toggle-raport', function () {
-            const btn = $(this);
-            const id = btn.data('id');
-
-            btn.prop('disabled', true);
-            $.ajax({
-                url: '<?= base_url("akademik/toggle_mapel_raport/") ?>' + id,
-                type: 'POST',
-                dataType: 'json',
-                success: function (res) {
-                    btn.prop('disabled', false);
-                    if (res.success) {
-                        if (res.is_raport == 1) {
-                            btn.removeClass('btn-outline-secondary').addClass('btn-outline-success');
-                            btn.find('i').removeClass('bi-slash-circle').addClass('bi-check-circle-fill');
-                            btn.find('.status-label').text('Masuk Rapor');
-                        } else {
-                            btn.removeClass('btn-outline-success').addClass('btn-outline-secondary');
-                            btn.find('i').removeClass('bi-check-circle-fill').addClass('bi-slash-circle');
-                            btn.find('.status-label').text('Bukan Mapel Rapor');
-                        }
-
-                        // Update edit button data attribute in this row
-                        btn.closest('tr').find('.btn-edit').data('raport', res.is_raport);
-
-                        Swal.fire({
-                            toast: true,
-                            position: 'top-end',
-                            icon: 'success',
-                            title: res.label,
-                            text: res.message,
-                            showConfirmButton: false,
-                            timer: 2500,
-                            timerProgressBar: true
-                        });
-                    } else {
-                        Swal.fire('Gagal', res.message || 'Gagal mengubah status', 'error');
-                    }
-                },
-                error: function () {
-                    btn.prop('disabled', false);
-                    Swal.fire('Error', 'Terjadi kesalahan sistem saat menghubungi server', 'error');
-                }
-            });
         });
 
         // Reset Modal State
         $('#modalMapel').on('hidden.bs.modal', function () {
             $('#modalTitle').text('Tambah Mata Pelajaran');
             $('#mapel_id').val('');
-            $('#is_raport').val('1');
-            $('#kelompok').val('Wajib');
-            $('#jp').val('');
             $(this).find('form')[0].reset();
         });
 
         // Premium Delete Confirmation
-        $(document).on('click', '.btn-delete', function (e) {
+        $('.btn-delete').on('click', function (e) {
             e.preventDefault();
             const href = $(this).attr('href');
 

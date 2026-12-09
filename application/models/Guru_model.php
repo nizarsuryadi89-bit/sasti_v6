@@ -2,6 +2,42 @@
 defined('BASEPATH') OR exit('No direct script access allowed');
 
 class Guru_model extends CI_Model {
+    public function __construct() {
+        parent::__construct();
+        $this->ensure_columns_exist();
+    }
+
+    private function ensure_columns_exist() {
+        if (!$this->db->table_exists('tbl_guru')) {
+            return;
+        }
+        $this->load->dbforge();
+        $columns = [
+            'guru_nohp'              => ['type' => 'VARCHAR', 'constraint' => 30, 'null' => TRUE, 'default' => NULL],
+            'guru_tgl_lahir'         => ['type' => 'DATE', 'null' => TRUE, 'default' => NULL],
+            'guru_tempat_lahir'      => ['type' => 'VARCHAR', 'constraint' => 100, 'null' => TRUE, 'default' => NULL],
+            'guru_nuptk'             => ['type' => 'VARCHAR', 'constraint' => 30, 'null' => TRUE, 'default' => NULL],
+            'guru_nik'               => ['type' => 'VARCHAR', 'constraint' => 30, 'null' => TRUE, 'default' => NULL],
+            'guru_jabatan'           => ['type' => 'VARCHAR', 'constraint' => 100, 'null' => TRUE, 'default' => NULL],
+            'guru_status_kepegawaian'=> ['type' => 'VARCHAR', 'constraint' => 50, 'null' => TRUE, 'default' => NULL],
+            'guru_golongan'          => ['type' => 'VARCHAR', 'constraint' => 50, 'null' => TRUE, 'default' => NULL],
+            'guru_pendidikan'        => ['type' => 'VARCHAR', 'constraint' => 50, 'null' => TRUE, 'default' => NULL],
+            'guru_email'             => ['type' => 'VARCHAR', 'constraint' => 100, 'null' => TRUE, 'default' => NULL],
+            'guru_alamat'            => ['type' => 'TEXT', 'null' => TRUE, 'default' => NULL],
+            'guru_provinsi'          => ['type' => 'VARCHAR', 'constraint' => 100, 'null' => TRUE, 'default' => NULL],
+            'guru_kota'              => ['type' => 'VARCHAR', 'constraint' => 100, 'null' => TRUE, 'default' => NULL],
+            'guru_kecamatan'         => ['type' => 'VARCHAR', 'constraint' => 100, 'null' => TRUE, 'default' => NULL],
+            'guru_kelurahan'         => ['type' => 'VARCHAR', 'constraint' => 100, 'null' => TRUE, 'default' => NULL],
+            'guru_alamat_detail'     => ['type' => 'TEXT', 'null' => TRUE, 'default' => NULL],
+        ];
+        $existing = $this->db->list_fields('tbl_guru');
+        foreach ($columns as $col => $def) {
+            if (!in_array($col, $existing, true)) {
+                $this->dbforge->add_column('tbl_guru', [$col => $def]);
+            }
+        }
+    }
+
     function get_all_guru($active_only = true){
         if ($active_only) {
             $this->db->where('status', 1);
@@ -104,7 +140,28 @@ class Guru_model extends CI_Model {
                 return FALSE;
             }
 
-            $allowed_fields = ['foto'];
+            $allowed_fields = [
+                'guru_namalengkap',
+                'guru_nuptk',
+                'guru_nik',
+                'guru_nohp',
+                'guru_email',
+                'guru_jk',
+                'guru_tempat_lahir',
+                'guru_tgl_lahir',
+                'guru_mapel',
+                'guru_jabatan',
+                'guru_status_kepegawaian',
+                'guru_golongan',
+                'guru_pendidikan',
+                'guru_provinsi',
+                'guru_kota',
+                'guru_kecamatan',
+                'guru_kelurahan',
+                'guru_alamat_detail',
+                'guru_alamat',
+                'foto'
+            ];
             $update_data = array_intersect_key($data, array_flip($allowed_fields));
 
             if (empty($update_data)) {
@@ -245,7 +302,93 @@ class Guru_model extends CI_Model {
             log_message('error', 'Error in update_guru_bk_rombel: ' . $e->getMessage());
             return false;
         }
-    }               
+    }
 
+    /**
+     * Mengambil daftar jadwal mengajar untuk guru tertentu
+     */
+    public function get_jadwal_guru($guru_id)
+    {
+        $this->db->select('j.*, m.nama_mapel, m.kode_mapel, r.rombel_nama');
+        $this->db->from('tbl_jadwal j');
+        $this->db->join('tbl_mapel m', 'j.mapel_id = m.id');
+        $this->db->join('tbl_rombel r', 'j.rombel_id = r.rombel_id');
+        $this->db->join('tbl_tahunajaran ta', 'r.tahun_id = ta.tahun_id', 'left');
+        $this->db->where('ta.status', 'aktif');
+        $this->db->where('j.guru_id', $guru_id);
+        $this->db->order_by("CASE 
+            WHEN j.hari = 'Senin' THEN 1 
+            WHEN j.hari = 'Selasa' THEN 2 
+            WHEN j.hari = 'Rabu' THEN 3 
+            WHEN j.hari = 'Kamis' THEN 4 
+            WHEN j.hari = 'Jumat' THEN 5 
+            WHEN j.hari = 'Sabtu' THEN 6 
+            ELSE 7 END ASC, j.jam_mulai ASC");
+        
+        $res = $this->db->get()->result();
 
+        // Fallback jika tidak ada filter ta.status aktif atau belum diset
+        if (empty($res)) {
+            $this->db->select('j.*, m.nama_mapel, m.kode_mapel, r.rombel_nama');
+            $this->db->from('tbl_jadwal j');
+            $this->db->join('tbl_mapel m', 'j.mapel_id = m.id');
+            $this->db->join('tbl_rombel r', 'j.rombel_id = r.rombel_id');
+            $this->db->where('j.guru_id', $guru_id);
+            $this->db->order_by("CASE 
+                WHEN j.hari = 'Senin' THEN 1 
+                WHEN j.hari = 'Selasa' THEN 2 
+                WHEN j.hari = 'Rabu' THEN 3 
+                WHEN j.hari = 'Kamis' THEN 4 
+                WHEN j.hari = 'Jumat' THEN 5 
+                WHEN j.hari = 'Sabtu' THEN 6 
+                ELSE 7 END ASC, j.jam_mulai ASC");
+            $res = $this->db->get()->result();
+        }
+
+        return $res;
+    }
+
+    /**
+     * Format jadwal pelajaran menjadi teks WhatsApp yang rapi dan menarik
+     */
+    public function format_jadwal_wa($guru, $jadwal_list, $nama_sekolah = 'SMAN 4 Tasikmalaya')
+    {
+        if (empty($jadwal_list)) {
+            return null;
+        }
+
+        $waktu = date('d-m-Y H:i');
+        $msg = "📅 *JADWAL MENGAJAR GURU*\n";
+        $msg .= "🏫 *{$nama_sekolah}*\n";
+        $msg .= "⏱️ _Diperbarui: {$waktu} WIB_\n\n";
+        $msg .= "Yth. Bapak/Ibu *{$guru->guru_namalengkap}*\n";
+        if (!empty($guru->guru_nip)) {
+            $msg .= "NIP: `{$guru->guru_nip}`\n";
+        }
+        $msg .= "Mata Pelajaran: *{$guru->guru_mapel}*\n";
+        $msg .= "──────────────────────────\n\n";
+
+        $grouped = [];
+        foreach ($jadwal_list as $j) {
+            $hari = !empty($j->hari) ? ucfirst(strtolower($j->hari)) : 'Lainnya';
+            $grouped[$hari][] = $j;
+        }
+
+        foreach ($grouped as $hari => $items) {
+            $msg .= "📌 *HARI {$hari}*\n";
+            foreach ($items as $item) {
+                $jam = (!empty($item->jam_mulai) && !empty($item->jam_selesai)) 
+                    ? "{$item->jam_mulai} - {$item->jam_selesai}" 
+                    : "Jam Reguler";
+                $msg .= "• {$jam} | *{$item->rombel_nama}* | {$item->nama_mapel}\n";
+            }
+            $msg .= "\n";
+        }
+
+        $msg .= "──────────────────────────\n";
+        $msg .= "Semoga kegiatan KBM berjalan lancar, tertib, dan berkah. Terima kasih atas dedikasi Bapak/Ibu guru.\n\n";
+        $msg .= "_Pesan otomatis Sistem Informasi SASTI v6_";
+
+        return $msg;
+    }
 }

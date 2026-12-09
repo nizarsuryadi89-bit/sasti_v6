@@ -95,7 +95,6 @@ class Absensi_model extends CI_Model
         $this->db->group_start();
         $this->db->where('tbl_siswa.rfid', $rfid);
         $this->db->or_where('tbl_siswa.nim', $rfid);
-        $this->db->or_where('tbl_siswa.nisn', $rfid);
         $this->db->group_end();
         $this->db->where('tbl_siswa.status', '1');
         $query = $this->db->get();

@@ -75,29 +75,6 @@ class Sekolah_model extends CI_Model
                 )
             ));
         }
-
-        // Kop Surat & BG Login
-        if (!$this->db->field_exists('kop_surat', 'tbl_sekolah')) {
-            $this->load->dbforge();
-            $this->dbforge->add_column('tbl_sekolah', array(
-                'kop_surat' => array(
-                    'type' => 'VARCHAR',
-                    'constraint' => 255,
-                    'null' => TRUE
-                )
-            ));
-        }
-
-        if (!$this->db->field_exists('bg_login', 'tbl_sekolah')) {
-            $this->load->dbforge();
-            $this->dbforge->add_column('tbl_sekolah', array(
-                'bg_login' => array(
-                    'type' => 'VARCHAR',
-                    'constraint' => 255,
-                    'null' => TRUE
-                )
-            ));
-        }
     }
 
     private function ensure_table_exists()
@@ -148,15 +125,6 @@ class Sekolah_model extends CI_Model
 
     public function update_sekolah($data)
     {
-        $this->load->dbforge();
-        foreach ($data as $col => $val) {
-            if (!$this->db->field_exists($col, 'tbl_sekolah')) {
-                $this->dbforge->add_column('tbl_sekolah', array(
-                    $col => array('type' => 'VARCHAR', 'constraint' => 255, 'null' => TRUE)
-                ));
-            }
-        }
-
         // Cek apakah ada data
         $check = $this->db->get('tbl_sekolah');
         if ($check->num_rows() > 0) {

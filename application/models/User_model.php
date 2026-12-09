@@ -2,19 +2,6 @@
 defined('BASEPATH') OR exit('No direct script access allowed');
 
 class User_model extends CI_Model {
-    public function lock_user_by_username($username) {
-        if (!$this->db->trans_active()) {
-            throw new LogicException('Penguncian akun memerlukan transaksi.');
-        }
-        $query = $this->db->query('SELECT id FROM users WHERE username = ? LIMIT 1 FOR UPDATE', [$username]);
-        if ($query === false) {
-            throw new RuntimeException('Akun belum dapat dikunci.');
-        }
-        $user = $query->row_array();
-        $query->free_result();
-        return $user;
-    }
-
     public function get_user($username) {
         return $this->db->get_where('users', ['username' => $username])->row();
     }

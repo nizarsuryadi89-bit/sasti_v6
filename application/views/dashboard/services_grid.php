@@ -141,7 +141,7 @@
             <h3 class="service-title" style="color: #8b5cf6;">PatasAI Assistant</h3>
             <p class="service-desc fw-medium text-dark">Asisten cerdas berbasis AI untuk analisis data dan operasional sekolah.</p>
         </a>
-        <a href="#modalInboxGuru" data-bs-toggle="modal" class="service-card"
+        <a href="<?= base_url('pesan') ?>" class="service-card"
             style="border: 2px solid #8e44ad; background: linear-gradient(to bottom right, #ffffff, #fdf4ff);">
             <div class="card-icon-wrapper shadow-sm" style="color: #8e44ad; background: #f3e8ff;">
                 <i class="bi bi-envelope-paper-fill"></i>

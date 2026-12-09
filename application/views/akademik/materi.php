@@ -241,12 +241,15 @@
                     <i class="bi bi-people me-1"></i>' . $total_siswa . ' Siswa
                 </span>
                 <div class="vr mx-1 bg-white opacity-25 d-none d-md-block" style="height: 24px;"></div>
+                <a href="' . base_url('akademik/rekap_tugas/' . $jadwal->id) . '" class="btn btn-sm btn-warning text-dark rounded-pill fw-bold px-3 shadow-sm" style="font-size:0.8rem;">
+                    <i class="bi bi-clipboard2-check-fill me-1"></i>Rekap Laporan
+                </a>
                 <button class="btn btn-sm btn-outline-light rounded-pill fw-bold px-3" data-bs-toggle="modal" data-bs-target="#modalBankMateri" style="font-size:0.8rem;">
                     <i class="bi bi-collection me-1"></i>Bank Materi
                 </button>
-                <button class="btn btn-sm btn-primary rounded-pill border border-white border-opacity-25 fw-bold px-3" data-bs-toggle="modal" data-bs-target="#modalTambahMateri" style="font-size:0.8rem;">
+                <a href="' . base_url('akademik/tambah_materi/' . $jadwal->id) . '" class="btn btn-sm btn-primary rounded-pill border border-white border-opacity-25 fw-bold px-3" style="font-size:0.8rem;">
                     <i class="bi bi-plus-lg me-1"></i>Tambah Materi
-                </button>
+                </a>
             </div>
         '
     ]); ?>
@@ -275,18 +278,67 @@
             <div class="p-card h-100 d-flex flex-column border-0" style="border-top: 4px solid <?= (isset($m->status) && $m->status == 0) ? 'var(--p-warning)' : 'var(--p-primary)' ?>;">
                 
                 <!-- Card Header -->
+                <?php
+                $tipe_curr = $m->tipe_materi ?? 'dokumen';
+                $j_lab_curr = $m->jenis_lab ?? '';
+                $icon_box_bg = 'bg-primary bg-opacity-10 text-primary';
+                $icon_box_fa = 'bi-file-earmark-text';
+                $badge_tipe = '<span class="badge bg-light text-muted border px-2 py-1" style="font-size: 0.65rem; border-radius: 6px;"><i class="bi bi-file-earmark-richtext"></i> Dokumen</span>';
+
+                if ($tipe_curr === 'lab') {
+                    if ($j_lab_curr === 'coding_python') {
+                        $icon_box_bg = 'bg-dark text-warning';
+                        $icon_box_fa = 'bi-terminal-fill';
+                        $badge_tipe = '<span class="badge bg-dark text-warning px-2 py-1" style="font-size: 0.65rem; border-radius: 6px;"><i class="bi bi-code-slash me-1"></i> Lab Coding Python</span>';
+                    } elseif ($j_lab_curr === 'phet_sains') {
+                        $icon_box_bg = 'bg-info bg-opacity-10 text-info';
+                        $icon_box_fa = 'bi-flask-fill';
+                        $badge_tipe = '<span class="badge bg-info text-white px-2 py-1" style="font-size: 0.65rem; border-radius: 6px;"><i class="bi bi-radioactive me-1"></i> Lab Sains (PhET)</span>';
+                    } elseif ($j_lab_curr === 'geogebra_math') {
+                        $icon_box_bg = 'bg-primary bg-opacity-10 text-primary';
+                        $icon_box_fa = 'bi-calculator-fill';
+                        $badge_tipe = '<span class="badge bg-primary text-white px-2 py-1" style="font-size: 0.65rem; border-radius: 6px;"><i class="bi bi-pie-chart-fill me-1"></i> Lab Math (GeoGebra)</span>';
+                    } elseif ($j_lab_curr === 'peta_geografi') {
+                        $icon_box_bg = 'bg-success bg-opacity-10 text-success';
+                        $icon_box_fa = 'bi-geo-alt-fill';
+                        $badge_tipe = '<span class="badge bg-success text-white px-2 py-1" style="font-size: 0.65rem; border-radius: 6px;"><i class="bi bi-geo-alt-fill me-1"></i> Lab Geografi (SIG)</span>';
+                    } elseif ($j_lab_curr === 'ekonomi_sim') {
+                        $icon_box_bg = 'bg-warning bg-opacity-10 text-dark';
+                        $icon_box_fa = 'bi-graph-up-arrow';
+                        $badge_tipe = '<span class="badge bg-warning text-dark px-2 py-1" style="font-size: 0.65rem; border-radius: 6px;"><i class="bi bi-graph-up-arrow me-1"></i> Lab Ekonomi &amp; Akuntansi</span>';
+                    } elseif ($j_lab_curr === 'audio_bahasa') {
+                        $icon_box_bg = 'bg-secondary bg-opacity-10 text-secondary';
+                        $icon_box_fa = 'bi-headphones';
+                        $badge_tipe = '<span class="badge bg-secondary text-white px-2 py-1" style="font-size: 0.65rem; border-radius: 6px;"><i class="bi bi-headphones me-1"></i> Lab Bahasa</span>';
+                    } else {
+                        $icon_box_bg = 'bg-success bg-opacity-10 text-success';
+                        $icon_box_fa = 'bi-cpu-fill';
+                        $badge_tipe = '<span class="badge bg-success text-white px-2 py-1" style="font-size: 0.65rem; border-radius: 6px;"><i class="bi bi-cpu me-1"></i> Virtual Lab</span>';
+                    }
+                } elseif ($tipe_curr === 'interaktif') {
+                    $icon_box_bg = 'bg-primary bg-opacity-10 text-primary';
+                    $icon_box_fa = 'bi-diagram-3-fill';
+                    $badge_tipe = '<span class="badge bg-primary text-white px-2 py-1" style="font-size: 0.65rem; border-radius: 6px;"><i class="bi bi-diagram-3-fill me-1"></i> Modul Bertahap</span>';
+                } elseif (!empty($m->file_path)) {
+                    $icon_box_bg = 'bg-danger bg-opacity-10 text-danger';
+                    $icon_box_fa = 'bi-file-earmark-pdf';
+                }
+                ?>
                 <div class="p-3 pb-0 d-flex justify-content-between align-items-start">
                     <div class="d-flex align-items-center gap-2">
-                        <div class="materi-icon-box <?= $m->file_path ? 'bg-danger bg-opacity-10 text-danger' : 'bg-primary bg-opacity-10 text-primary' ?>" style="width: 45px; height: 45px; font-size: 1.2rem; border-radius: 12px;">
-                            <i class="bi bi-file-earmark-<?= $m->file_path ? 'pdf' : 'text' ?>"></i>
+                        <div class="materi-icon-box <?= $icon_box_bg ?>" style="width: 45px; height: 45px; font-size: 1.2rem; border-radius: 12px;">
+                            <i class="bi <?= $icon_box_fa ?>"></i>
                         </div>
                         <div>
-                            <?php if (isset($m->status) && $m->status == 0): ?>
-                                <span class="badge bg-warning text-white px-2 py-1" style="font-size: 0.65rem; border-radius: 6px;"><i class="bi bi-eye-slash"></i> Draft</span>
-                            <?php else: ?>
-                                <span class="badge bg-success text-white px-2 py-1" style="font-size: 0.65rem; border-radius: 6px;"><i class="bi bi-check-circle"></i> Aktif</span>
-                            <?php endif; ?>
-                            <div class="text-muted small mt-1" style="font-size: 0.75rem;"><i class="bi bi-clock"></i> <?= date('d M Y', strtotime($m->created_at)) ?></div>
+                            <div class="d-flex align-items-center gap-1 mb-1">
+                                <?php if (isset($m->status) && $m->status == 0): ?>
+                                    <span class="badge bg-warning text-white px-2 py-1" style="font-size: 0.65rem; border-radius: 6px;"><i class="bi bi-eye-slash"></i> Draft</span>
+                                <?php else: ?>
+                                    <span class="badge bg-success text-white px-2 py-1" style="font-size: 0.65rem; border-radius: 6px;"><i class="bi bi-check-circle"></i> Aktif</span>
+                                <?php endif; ?>
+                                <?= $badge_tipe ?>
+                            </div>
+                            <div class="text-muted small" style="font-size: 0.75rem;"><i class="bi bi-clock"></i> <?= date('d M Y', strtotime($m->created_at)) ?></div>
                         </div>
                     </div>
                     
@@ -296,7 +348,8 @@
                             <i class="bi bi-three-dots-vertical"></i>
                         </button>
                         <ul class="dropdown-menu dropdown-menu-end border-0 shadow-lg rounded-4 p-2" style="font-size: 0.85rem;">
-                            <li><a class="dropdown-item py-2" href="javascript:void(0)" onclick='editMateri(<?= htmlspecialchars(json_encode($m), ENT_QUOTES, "UTF-8") ?>)'><i class="bi bi-pencil-square me-2 text-primary"></i> Edit Materi</a></li>
+                            <li><a class="dropdown-item py-2 fw-semibold text-primary" href="<?= base_url('akademik/simulasi_siswa/' . $m->id) ?>" target="_blank"><i class="bi bi-phone me-2"></i> Simulasi Tampilan Siswa</a></li>
+                            <li><a class="dropdown-item py-2" href="<?= base_url('akademik/edit_materi/' . $m->id) ?>"><i class="bi bi-pencil-square me-2 text-dark"></i> Edit Materi</a></li>
                             <li>
                                 <a class="dropdown-item py-2" href="<?= base_url('akademik/toggle_materi_status/' . $m->id) ?>">
                                     <?php if (isset($m->status) && $m->status == 0): ?>
@@ -333,8 +386,22 @@
                         <?php endif; ?>
                     </div>
                     
-                    <!-- Attachments -->
-                    <div class="d-flex gap-2">
+                    <!-- Attachments & Quick Open -->
+                    <div class="d-flex gap-2 flex-wrap align-items-center">
+                        <?php if ($tipe_curr === 'lab'): ?>
+                            <a href="<?= base_url('akademik/simulasi_siswa/' . $m->id) ?>" target="_blank" class="btn btn-sm btn-success text-white rounded-pill px-3 py-1 fw-bold shadow-sm" style="font-size:0.75rem;" title="Simulasi Tampilan Lab di Siswa">
+                                <i class="bi bi-play-circle-fill me-1"></i> Simulasi Siswa
+                            </a>
+                        <?php elseif ($tipe_curr === 'interaktif'): ?>
+                            <a href="<?= base_url('akademik/simulasi_siswa/' . $m->id) ?>" target="_blank" class="btn btn-sm btn-primary text-white rounded-pill px-3 py-1 fw-bold shadow-sm" style="font-size:0.75rem;" title="Simulasi Tampilan Modul di Siswa">
+                                <i class="bi bi-diagram-3-fill me-1"></i> Simulasi Siswa
+                            </a>
+                        <?php else: ?>
+                            <a href="<?= base_url('akademik/simulasi_siswa/' . $m->id) ?>" target="_blank" class="btn btn-sm btn-outline-primary rounded-pill px-3 py-1 fw-bold" style="font-size:0.75rem;" title="Simulasi Tampilan di HP/Laptop Siswa">
+                                <i class="bi bi-phone me-1"></i> Simulasi Siswa
+                            </a>
+                        <?php endif; ?>
+
                         <?php if ($m->file_path): ?>
                             <button type="button" onclick="previewAttachment('pdf', '<?= base_url('assets/materi/' . $m->file_path) ?>')" class="btn btn-sm btn-outline-danger rounded-pill px-3 py-1" style="font-size:0.75rem;" title="Lihat PDF">
                                 <i class="bi bi-file-earmark-pdf"></i> PDF
@@ -353,7 +420,7 @@
                             </button>
                         <?php endif; ?>
                         <?php if (!empty($m->image_path)): ?>
-                            <button type="button" onclick="previewAttachment('image', '<?= base_url('assets/materi/' . $m->image_path) ?>')" class="btn btn-sm btn-outline-success rounded-pill px-3 py-1" style="font-size:0.75rem;" title="Lihat Gambar">
+                            <button type="button" onclick="previewAttachment('image', '<?= base_url('assets/materi/' . $m->image_path) ?>')" class="btn btn-sm btn-outline-secondary rounded-pill px-3 py-1" style="font-size:0.75rem;" title="Lihat Gambar">
                                 <i class="bi bi-image"></i> Gambar
                             </button>
                         <?php endif; ?>
@@ -387,149 +454,6 @@
             </div>
         </div>
         <?php endforeach; endif; ?>
-    </div>
-</div>
-
-<!-- Modal Tambah Materi -->
-<div class="modal fade" id="modalTambahMateri" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-lg modal-dialog-centered">
-        <div class="modal-content border-0 shadow-lg" style="border-radius: 30px;">
-            <form action="<?= base_url('akademik/simpan_materi') ?>" method="post" enctype="multipart/form-data">
-                <div class="modal-header border-0 px-4 py-4 bg-primary text-white"
-                    style="border-radius: 30px 30px 0 0;">
-                    <div class="d-flex align-items-center gap-3">
-                        <div class="bg-white bg-opacity-20 rounded-4 p-3 shadow-sm">
-                            <i class="bi bi-cloud-arrow-up fs-3"></i>
-                        </div>
-                        <div>
-                            <h5 class="modal-title fw-bold mb-0">Publikasikan Materi</h5>
-                            <p class="mb-0 small text-white-50">Tambahkan materi instruksional untuk siswa</p>
-                        </div>
-                    </div>
-                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
-                </div>
-                <div class="modal-body p-4 p-md-5">
-                    <input type="hidden" name="jadwal_id" value="<?= $jadwal->id ?>">
-                    <div class="row g-4">
-                        <div class="col-12">
-                            <label class="form-label fw-bold text-muted small text-uppercase">Judul Materi
-                                Pelajaran</label>
-                            <input type="text" name="judul" class="form-control form-control-premium" required
-                                placeholder="Contoh: Pengenalan Dasar Cloud Computing">
-                        </div>
-                        <div class="col-12">
-                            <label class="form-label fw-bold text-muted small text-uppercase">Isi Materi /
-                                Petunjuk</label>
-                            <textarea name="deskripsi" id="editor_tambah" class="form-control" rows="5"></textarea>
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label fw-bold text-muted small text-uppercase">Capaian Pembelajaran
-                                (CP)</label>
-                            <input type="text" name="kd" list="list_cp" class="form-control form-control-premium"
-                                placeholder="Pilih atau ketik CP...">
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label fw-bold text-muted small text-uppercase">Tujuan Pelajaran
-                                (TP)</label>
-                            <input type="text" name="tp" list="list_tp" class="form-control form-control-premium"
-                                placeholder="Pilih atau ketik TP...">
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label fw-bold text-muted small text-uppercase">Dokumen PDF/E-Book</label>
-                            <input type="file" name="file_materi" class="form-control form-control-premium"
-                                accept=".pdf,.doc,.docx,.ppt,.pptx,.zip">
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label fw-bold text-muted small text-uppercase">Gambar Materi (Cover)</label>
-                            <input type="file" name="image_materi" class="form-control form-control-premium"
-                                accept=".jpg,.jpeg,.png,.gif,.webp">
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label fw-bold text-muted small text-uppercase">Link Video Tambahan</label>
-                            <input type="url" name="link_video" class="form-control form-control-premium"
-                                placeholder="https://youtube.com/...">
-                        </div>
-                    </div>
-                </div>
-                <div class="modal-footer border-0 p-4 bg-light bg-opacity-50" style="border-radius: 0 0 30px 30px;">
-                    <button type="button" class="btn btn-light rounded-pill px-4 py-2"
-                        data-bs-dismiss="modal">Batal</button>
-                    <button type="submit" class="btn btn-primary rounded-pill px-5 py-2 fw-bold shadow-sm">
-                        <i class="bi bi-check2-circle me-2"></i> Publikasi Sekarang
-                    </button>
-                </div>
-            </form>
-        </div>
-    </div>
-</div>
-
-<!-- Modal Edit Materi -->
-<div class="modal fade" id="modalEditMateri" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-lg modal-dialog-centered">
-        <div class="modal-content border-0 shadow-lg" style="border-radius: 30px;">
-            <form action="<?= base_url('akademik/update_materi') ?>" method="post" enctype="multipart/form-data">
-                <div class="modal-header border-0 px-4 py-4 bg-dark text-white" style="border-radius: 30px 30px 0 0;">
-                    <div class="d-flex align-items-center gap-3">
-                        <div class="bg-white bg-opacity-20 rounded-4 p-3 shadow-sm">
-                            <i class="bi bi-pencil-square fs-3"></i>
-                        </div>
-                        <div>
-                            <h5 class="modal-title fw-bold mb-0">Sesuaikan Materi</h5>
-                            <p class="mb-0 small text-white-50">Perbarui konten materi ini</p>
-                        </div>
-                    </div>
-                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
-                </div>
-                <div class="modal-body p-4 p-md-5">
-                    <input type="hidden" name="id" id="edit_id">
-                    <input type="hidden" name="jadwal_id" value="<?= $jadwal->id ?>">
-                    <div class="row g-4">
-                        <div class="col-12">
-                            <label class="form-label fw-bold text-muted small text-uppercase">Judul Materi</label>
-                            <input type="text" name="judul" id="edit_judul" class="form-control form-control-premium"
-                                required>
-                        </div>
-                        <div class="col-12">
-                            <label class="form-label fw-bold text-muted small text-uppercase">Isi Materi</label>
-                            <textarea name="deskripsi" id="edit_deskripsi" class="form-control" rows="5"></textarea>
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label fw-bold text-muted small text-uppercase">CP (Capaian)</label>
-                            <input type="text" name="kd" id="edit_kd" list="list_cp"
-                                class="form-control form-control-premium">
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label fw-bold text-muted small text-uppercase">TP (Tujuan)</label>
-                            <input type="text" name="tp" id="edit_tp" list="list_tp"
-                                class="form-control form-control-premium">
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label fw-bold text-muted small text-uppercase">Ganti Berkas
-                                Materi</label>
-                            <input type="file" name="file_materi" class="form-control form-control-premium"
-                                accept=".pdf,.doc,.docx,.ppt,.pptx,.zip">
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label fw-bold text-muted small text-uppercase">Ganti Gambar (Cover)</label>
-                            <input type="file" name="image_materi" class="form-control form-control-premium"
-                                accept=".jpg,.jpeg,.png,.gif,.webp">
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label fw-bold text-muted small text-uppercase">Tautan Video</label>
-                            <input type="url" name="link_video" id="edit_link_video"
-                                class="form-control form-control-premium">
-                        </div>
-                    </div>
-                </div>
-                <div class="modal-footer border-0 p-4 bg-light" style="border-radius: 0 0 30px 30px;">
-                    <button type="button" class="btn btn-light rounded-pill px-4 py-2"
-                        data-bs-dismiss="modal">Tutup</button>
-                    <button type="submit" class="btn btn-dark rounded-pill px-5 py-2 fw-bold shadow-sm">
-                        <i class="bi bi-save2 me-2"></i> Simpan Perubahan
-                    </button>
-                </div>
-            </form>
-        </div>
     </div>
 </div>
 
@@ -629,41 +553,7 @@
             <?php endforeach; endif; ?>
 </datalist>
 
-<script src="https://cdn.ckeditor.com/ckeditor5/41.1.0/classic/ckeditor.js"></script>
 <script>
-    let editorTambah, editorEdit;
-
-    ClassicEditor
-        .create(document.querySelector('#editor_tambah'), {
-            toolbar: ['heading', '|', 'bold', 'italic', 'link', 'bulletedList', 'numberedList', 'blockQuote', 'insertTable', 'undo', 'redo']
-        })
-        .then(editor => { editorTambah = editor; })
-        .catch(error => { console.error(error); });
-
-    ClassicEditor
-        .create(document.querySelector('#edit_deskripsi'), {
-            toolbar: ['heading', '|', 'bold', 'italic', 'link', 'bulletedList', 'numberedList', 'blockQuote', 'insertTable', 'undo', 'redo']
-        })
-        .then(editor => { editorEdit = editor; })
-        .catch(error => { console.error(error); });
-
-    function editMateri(data) {
-        $('#edit_id').val(data.id);
-        $('#edit_judul').val(data.judul);
-        $('#edit_kd').val(data.kd);
-        $('#edit_tp').val(data.tp);
-        $('#edit_link_video').val(data.link_video);
-
-        if (editorEdit) {
-            editorEdit.setData(data.deskripsi || '');
-        } else {
-            document.querySelector('#edit_deskripsi').value = data.deskripsi || '';
-        }
-
-        const modal = new bootstrap.Modal(document.getElementById('modalEditMateri'));
-        modal.show();
-    }
-
     // Check All Bank Materi
     document.getElementById('checkAllMateri')?.addEventListener('change', function () {
         const checkboxes = document.querySelectorAll('.check-item-materi');

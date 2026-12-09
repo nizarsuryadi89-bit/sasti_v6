@@ -48,6 +48,7 @@ class Akademik extends CI_Controller
             'bobot_sikap'   => ['type' => 'INT', 'constraint' => 3, 'default' => 0,  'null' => TRUE, 'after' => 'bobot_ujian'],
             'jumlah_tugas'  => ['type' => 'INT', 'constraint' => 2, 'default' => 4,  'null' => TRUE, 'after' => 'bobot_sikap'],
             'jumlah_uh'     => ['type' => 'INT', 'constraint' => 1, 'default' => 2,  'null' => TRUE, 'after' => 'jumlah_tugas'],
+            'kkm'           => ['type' => 'INT', 'constraint' => 3, 'default' => 75, 'null' => FALSE, 'after' => 'jumlah_uh'],
         ];
         foreach ($columns as $col => $def) {
             if (!$this->db->field_exists($col, 'tbl_jadwal')) {
@@ -200,7 +201,7 @@ class Akademik extends CI_Controller
                         'error',
                         'Gagal memindahkan jadwal. Slot tersebut sudah ditempati ' .
                         $bentrok->nama_mapel . ' (' . substr($bentrok->jam_mulai, 0, 5) .
-                        '–' . substr($bentrok->jam_selesai, 0, 5) . '). Aktifkan opsi Tukar Jadwal untuk menukar kedua slot tanpa menghilangkan nilai.'
+                        'â€“' . substr($bentrok->jam_selesai, 0, 5) . '). Aktifkan opsi Tukar Jadwal untuk menukar kedua slot tanpa menghilangkan nilai.'
                     );
                     redirect('akademik/jadwal#rombel-' . $rombel_id);
                     return;
@@ -1031,6 +1032,10 @@ class Akademik extends CI_Controller
 
         $this->Absensi_mapel_model->simpan_absensi($batch_data);
 
+        // Otomatis tandai guru hadir (status: masuk) di Monitoring KBM
+        $this->load->model('Kbm_model');
+        $this->Kbm_model->sync_single_jadwal($jadwal_id, $tanggal);
+
         $this->session->set_flashdata('success', 'Absensi berhasil disimpan');
         redirect('akademik/rekap_absen/' . $jadwal_id);
     }
@@ -1523,12 +1528,209 @@ class Akademik extends CI_Controller
 
         // Pass jadwal object untuk akses bobot
         $data['jadwal'] = $jadwal;
+        $data['kkm'] = isset($jadwal->kkm) && (int) $jadwal->kkm >= 0 ? (int) $jadwal->kkm : 75;
 
         $data['siswa'] = $this->Nilai_mapel_model->get_siswa_with_nilai($jadwal_id, $jadwal->rombel_id);
+        $this->load->model('Absensi_mapel_model');
+        $rekap_kehadiran = $this->Absensi_mapel_model->get_rekap_kehadiran($jadwal->mapel_id, $jadwal->rombel_id);
+        foreach ($data['siswa'] as &$siswa) {
+            $jumlah_hadir = $rekap_kehadiran['total_hadir'][$siswa['nim']] ?? 0;
+            $siswa['kehadiran_persen'] = $rekap_kehadiran['total_pertemuan'] > 0
+                ? round(($jumlah_hadir / $rekap_kehadiran['total_pertemuan']) * 100, 1)
+                : null;
+            $siswa['kehadiran_hadir'] = $jumlah_hadir;
+            $siswa['kehadiran_total'] = $rekap_kehadiran['total_pertemuan'];
+        }
+        unset($siswa);
+
+        $this->load->model('Raport_model');
+        $semester_sebelumnya = $this->Raport_model->get_previous_semester_context();
+        $data['semester_sebelumnya_label'] = $semester_sebelumnya['label'] ?? null;
+        $nims = array_column($data['siswa'], 'nim');
+        $semester_lama_legacy = $this->Raport_model->get_legacy_previous_semester_number(
+            $rombel->rombel_nama ?? '',
+            $semester_sebelumnya
+        );
+        $kelas_nama = strtoupper((string) ($rombel->rombel_nama ?? ''));
+        $data['show_ranking_paralel'] = strpos($kelas_nama, 'XII') === 0;
+        $ranking_paralel = ['ranks' => [], 'averages' => [], 'eligible_count' => 0];
+        if ($data['show_ranking_paralel'] && $semester_sebelumnya) {
+            $ranking_paralel = $this->Raport_model->get_previous_semester_parallel_rankings(
+                $rombel->rombel_id,
+                $semester_sebelumnya,
+                $semester_lama_legacy
+            );
+        }
+        $data['ranking_paralel_eligible_count'] = $ranking_paralel['eligible_count'];
+        $nilai_sebelumnya = $semester_sebelumnya
+            ? $this->Raport_model->get_arsip_nilai_sebelumnya(
+                $nims,
+                $jadwal->mapel_id,
+                $semester_sebelumnya,
+                $mapel->kode_mapel ?? null,
+                $semester_lama_legacy
+            )
+            : [];
+        foreach ($data['siswa'] as &$siswa) {
+            $siswa['nilai_semester_sebelumnya'] = $nilai_sebelumnya[$siswa['nim']] ?? null;
+            $siswa['ranking_paralel'] = $ranking_paralel['ranks'][$siswa['nim']] ?? null;
+            $siswa['rerata_semester_sebelumnya_paralel'] = $ranking_paralel['averages'][$siswa['nim']] ?? null;
+        }
+        unset($siswa);
 
         $this->load->view('head', $data);
         $this->load->view('akademik/rekap_nilai', $data);
         $this->load->view('footer', $data);
+    }
+
+    public function rekap_kuis($jadwal_id)
+    {
+        $level = $this->session->userdata('level');
+        if ($level != 'administrator' && $level != 'guru') {
+            redirect('home');
+            return;
+        }
+
+        $only_active = ($this->input->get('status') === 'aktif');
+        $data = $this->_build_rekap_laporan_data($jadwal_id, 'kuis', $only_active);
+        if (!$data) {
+            redirect('akademik/jadwal');
+            return;
+        }
+
+        $this->load->view('head', $data);
+        $this->load->view('akademik/rekap_tugas', $data);
+        $this->load->view('footer', $data);
+    }
+
+    public function rekap_tugas($jadwal_id)
+    {
+        $level = $this->session->userdata('level');
+        if ($level != 'administrator' && $level != 'guru') {
+            redirect('home');
+            return;
+        }
+
+        $only_active = ($this->input->get('status') === 'aktif');
+        $data = $this->_build_rekap_laporan_data($jadwal_id, 'materi', $only_active);
+        if (!$data) {
+            redirect('akademik/jadwal');
+            return;
+        }
+
+        $this->load->view('head', $data);
+        $this->load->view('akademik/rekap_tugas', $data);
+        $this->load->view('footer', $data);
+    }
+
+    /** Menyiapkan matriks ketuntasan yang dipakai halaman rekap tugas dan kuis. */
+    private function _build_rekap_laporan_data($jadwal_id, $mode, $only_active = false)
+    {
+        $jadwal = $this->Jadwal_model->get_jadwal_by_id((int) $jadwal_id);
+        if (!$jadwal) return false;
+
+        $is_kuis = $mode === 'kuis';
+        if ($is_kuis) {
+            $materi = $this->Kuis_model->get_kuis_by_jadwal((int) $jadwal_id);
+            // Kuis yang dinonaktifkan dari tagihan tetap bisa dikerjakan dan dilihat hasilnya,
+            // tetapi tidak dihitung sebagai kewajiban pada rekap wali kelas.
+            $materi = array_values(array_filter($materi, function ($item) {
+                return !isset($item->lapor_walikelas) || (int) $item->lapor_walikelas === 1;
+            }));
+            if ($only_active) {
+                $now = time();
+                $materi = array_values(array_filter($materi, function ($item) use ($now) {
+                    return empty($item->waktu_mulai) || strtotime($item->waktu_mulai) <= $now;
+                }));
+            }
+        } else {
+            $materi = $this->Materi_model->get_materi_by_jadwal((int) $jadwal_id, $only_active ? 1 : null);
+        }
+        foreach ($materi as $index => $item) {
+            $item->kode_singkat = ($is_kuis ? 'K' : 'T') . ($index + 1);
+        }
+
+        $siswa = $this->db->select('nim, nama')
+            ->where(['rombel_id' => $jadwal->rombel_id, 'status' => '1'])
+            ->order_by('nama', 'ASC')->get('tbl_siswa')->result();
+        $mapel = $this->db->get_where('tbl_mapel', ['id' => $jadwal->mapel_id])->row();
+        $rombel = $this->db->get_where('tbl_rombel', ['rombel_id' => $jadwal->rombel_id])->row();
+        $guru = $this->db->get_where('tbl_guru', ['guru_id' => $jadwal->guru_id])->row();
+        $wali = $rombel ? $this->db->get_where('tbl_guru', ['guru_id' => $rombel->walikelas_id])->row() : null;
+
+        $data = [
+            'jadwal' => $jadwal,
+            'mode' => $mode,
+            'only_active' => (bool) $only_active,
+            'materi' => $materi,
+            'tanggal' => date('d F Y'),
+            'info' => [
+                'mapel' => $mapel ? $mapel->nama_mapel : '-',
+                'rombel' => $rombel ? $rombel->rombel_nama : '-',
+                'walikelas' => $wali ? $wali->guru_namalengkap : '-',
+                'walikelas_nip' => $wali ? ($wali->guru_nip ?? '-') : '-',
+                'guru' => $guru ? $guru->guru_namalengkap : '-',
+                'guru_nip' => $guru ? ($guru->guru_nip ?? '-') : '-',
+            ],
+        ];
+
+        $rekap = [];
+        foreach ($siswa as $student) {
+            $rekap[$student->nim] = [
+                'nim' => $student->nim, 'nama' => $student->nama, 'cells' => [],
+                'sudah' => 0, 'belum' => 0, 'persen' => 0,
+                'belum_list' => [], 'belum_codes' => [],
+            ];
+        }
+        $materi_stats = [];
+        foreach ($materi as $item) {
+            $materi_stats[$item->id] = ['sudah' => 0, 'belum' => count($siswa)];
+            $rows = $is_kuis
+                ? $this->db->select('h.siswa_nim, h.status, h.id')->from('tbl_kuis_hasil h')
+                    ->join('tbl_siswa s', 's.nim = h.siswa_nim')
+                    ->where(['h.kuis_id' => $item->id, 's.rombel_id' => $jadwal->rombel_id])
+                    ->order_by('h.id', 'DESC')->get()->result()
+                : $this->db->select('siswa_nim, id')->get_where('tbl_materi_respon', ['materi_id' => $item->id])->result();
+
+            $student_status = [];
+            foreach ($rows as $row) {
+                if (!isset($rekap[$row->siswa_nim]) || isset($student_status[$row->siswa_nim])) continue;
+                $student_status[$row->siswa_nim] = $is_kuis ? strtolower((string) $row->status) : 'selesai';
+            }
+            foreach ($rekap as $nim => &$student_row) {
+                $status = $student_status[$nim] ?? null;
+                $done = $is_kuis
+                    ? in_array($status, ['selesai', 'complete', 'completed'], true)
+                    : $status === 'selesai';
+                $state = $done ? 'done' : (in_array($status, ['proses', 'diskualifikasi'], true) ? $status : 'miss');
+                $student_row['cells'][$item->id] = ['sudah' => $done, 'state' => $state];
+                if ($done) {
+                    $student_row['sudah']++;
+                    $materi_stats[$item->id]['sudah']++;
+                    $materi_stats[$item->id]['belum']--;
+                } else {
+                    $student_row['belum']++;
+                    $student_row['belum_list'][] = $item->judul;
+                    $student_row['belum_codes'][] = $item->kode_singkat;
+                }
+            }
+            unset($student_row);
+        }
+        $total_materi = count($materi);
+        foreach ($rekap as &$student_row) {
+            $student_row['persen'] = $total_materi ? (int) round($student_row['sudah'] * 100 / $total_materi) : 0;
+        }
+        unset($student_row);
+        $data['rekap_siswa'] = array_values($rekap);
+        $data['materi_stats'] = $materi_stats;
+        $data['summary'] = [
+            'total_siswa' => count($siswa),
+            'total_materi' => $total_materi,
+            'siswa_tuntas' => count(array_filter($rekap, function ($row) { return $row['belum'] === 0; })),
+            'siswa_belum' => count(array_filter($rekap, function ($row) { return $row['belum'] > 0; })),
+            'siswa_kosong' => count(array_filter($rekap, function ($row) { return $row['sudah'] === 0; })),
+        ];
+        return $data;
     }
 
     public function simpan_nilai()
@@ -1673,9 +1875,118 @@ class Akademik extends CI_Controller
         $this->load->view('footer', $data);
     }
 
+    public function tambah_materi($jadwal_id)
+    {
+        $level = $this->session->userdata('level');
+        if ($level != 'administrator' && $level != 'guru') {
+            redirect('home');
+            return;
+        }
+
+        $jadwal = $this->db->get_where('tbl_jadwal', ['id' => $jadwal_id])->row();
+        if (!$jadwal) {
+            redirect('akademik/jadwal');
+            return;
+        }
+
+        $data['jadwal'] = $jadwal;
+        $data['info'] = [
+            'id' => $jadwal->id,
+            'mapel' => $this->db->get_where('tbl_mapel', ['id' => $jadwal->mapel_id])->row()->nama_mapel,
+            'rombel' => $this->db->get_where('tbl_rombel', ['rombel_id' => $jadwal->rombel_id])->row()->rombel_nama,
+        ];
+        $data['bank_cp'] = $this->db->where('mapel_id', $jadwal->mapel_id)->where('tipe', 'CP')->get('tbl_bank_capaian')->result();
+        $data['bank_tp'] = $this->db->where('mapel_id', $jadwal->mapel_id)->where('tipe', 'TP')->get('tbl_bank_capaian')->result();
+
+        // Sinkronisasi dengan Bank CP & TP Kementerian (Dok_akademik_model) tanpa menghilangkan materi jika kosong
+        $this->load->model('Dok_akademik_model');
+        if ($this->db->table_exists('tbl_cp') && (int) $this->db->count_all('tbl_cp') === 0) {
+            $this->Dok_akademik_model->seed_kemendikdasmen_defaults();
+        }
+        $data['cp_resmi'] = $this->Dok_akademik_model->get_cp_list($jadwal->mapel_id);
+        $data['tp_resmi'] = $this->Dok_akademik_model->get_tp_list($jadwal->mapel_id);
+
+        $data['action'] = 'tambah';
+        $data['materi'] = null;
+
+        $this->load->view('head', $data);
+        $this->load->view('akademik/form_materi', $data);
+        $this->load->view('footer', $data);
+    }
+
+    public function edit_materi($materi_id)
+    {
+        $level = $this->session->userdata('level');
+        if ($level != 'administrator' && $level != 'guru') {
+            redirect('home');
+            return;
+        }
+
+        $materi = $this->Materi_model->get_materi_by_id($materi_id);
+        if (!$materi) {
+            $this->session->set_flashdata('error', 'Materi tidak ditemukan.');
+            redirect('akademik/jadwal');
+            return;
+        }
+
+        $jadwal = $this->db->get_where('tbl_jadwal', ['id' => $materi->jadwal_id])->row();
+        if (!$jadwal) {
+            redirect('akademik/jadwal');
+            return;
+        }
+
+        $data['jadwal'] = $jadwal;
+        $data['materi'] = $materi;
+        $data['info'] = [
+            'id' => $jadwal->id,
+            'mapel' => $this->db->get_where('tbl_mapel', ['id' => $jadwal->mapel_id])->row()->nama_mapel,
+            'rombel' => $this->db->get_where('tbl_rombel', ['rombel_id' => $jadwal->rombel_id])->row()->rombel_nama,
+        ];
+        $data['bank_cp'] = $this->db->where('mapel_id', $jadwal->mapel_id)->where('tipe', 'CP')->get('tbl_bank_capaian')->result();
+        $data['bank_tp'] = $this->db->where('mapel_id', $jadwal->mapel_id)->where('tipe', 'TP')->get('tbl_bank_capaian')->result();
+
+        // Sinkronisasi dengan Bank CP & TP Kementerian (Dok_akademik_model) tanpa menghilangkan materi jika kosong
+        $this->load->model('Dok_akademik_model');
+        if ($this->db->table_exists('tbl_cp') && (int) $this->db->count_all('tbl_cp') === 0) {
+            $this->Dok_akademik_model->seed_kemendikdasmen_defaults();
+        }
+        $data['cp_resmi'] = $this->Dok_akademik_model->get_cp_list($jadwal->mapel_id);
+        $data['tp_resmi'] = $this->Dok_akademik_model->get_tp_list($jadwal->mapel_id);
+
+        $data['action'] = 'edit';
+
+        $this->load->view('head', $data);
+        $this->load->view('akademik/form_materi', $data);
+        $this->load->view('footer', $data);
+    }
+
+    public function simulasi_siswa($materi_id)
+    {
+        $level = $this->session->userdata('level');
+        $current_role = $this->session->userdata('current_role') ?: $level;
+        if (!in_array($level, ['administrator', 'guru', 'admin', 'superadmin']) && !in_array($current_role, ['administrator', 'guru', 'admin', 'superadmin'])) {
+            redirect('home');
+            return;
+        }
+
+        $materi = $this->Materi_model->get_materi_by_id($materi_id);
+        if (!$materi) {
+            $this->session->set_flashdata('error', 'Materi tidak ditemukan.');
+            redirect('akademik/jadwal');
+            return;
+        }
+
+        redirect('home/buka_materi/' . $materi_id);
+    }
+
     public function simpan_materi()
     {
         $jadwal_id = $this->input->post('jadwal_id');
+        $tipe_materi = $this->input->post('tipe_materi') ?: 'dokumen';
+        $jenis_lab = $this->input->post('jenis_lab') ?: null;
+        $lab_url = $this->input->post('lab_url') ?: null;
+        $konten_interaktif = $this->input->post('konten_interaktif') ?: null;
+
         $data = [
             'jadwal_id' => $jadwal_id,
             'judul' => $this->input->post('judul'),
@@ -1683,6 +1994,10 @@ class Akademik extends CI_Controller
             'kd' => $this->input->post('kd'),
             'tp' => $this->input->post('tp'),
             'link_video' => $this->input->post('link_video'),
+            'tipe_materi' => $tipe_materi,
+            'jenis_lab' => $jenis_lab,
+            'lab_url' => $lab_url,
+            'konten_interaktif' => $konten_interaktif,
             'guru_id' => $this->session->userdata('user_id')
         ];
 
@@ -1702,6 +2017,19 @@ class Akademik extends CI_Controller
                 return;
             }
             $data['file_path'] = $this->upload->data('file_name');
+        }
+
+        if (!empty($_FILES['image_materi']['name'])) {
+            $config_img['upload_path'] = './assets/materi/';
+            $config_img['allowed_types'] = 'jpg|jpeg|png|webp|gif';
+            $config_img['max_size'] = 5000;
+            if (!is_dir($config_img['upload_path'])) {
+                mkdir($config_img['upload_path'], 0777, true);
+            }
+            $this->load->library('upload', $config_img, 'upload_img');
+            if ($this->upload_img->do_upload('image_materi')) {
+                $data['image_path'] = $this->upload_img->data('file_name');
+            }
         }
 
         $this->Materi_model->insert_materi($data);
@@ -1727,10 +2055,21 @@ class Akademik extends CI_Controller
     {
         $id = $this->input->post('id');
         $jadwal_id = $this->input->post('jadwal_id');
+        $tipe_materi = $this->input->post('tipe_materi') ?: 'dokumen';
+        $jenis_lab = $this->input->post('jenis_lab') ?: null;
+        $lab_url = $this->input->post('lab_url') ?: null;
+        $konten_interaktif = $this->input->post('konten_interaktif') ?: null;
+
         $data = [
             'judul' => $this->input->post('judul'),
             'deskripsi' => $this->input->post('deskripsi'),
             'link_video' => $this->input->post('link_video'),
+            'tipe_materi' => $tipe_materi,
+            'jenis_lab' => $jenis_lab,
+            'lab_url' => $lab_url,
+            'konten_interaktif' => $konten_interaktif,
+            'kd' => $this->input->post('kd'),
+            'tp' => $this->input->post('tp'),
         ];
 
         if (!empty($_FILES['file_materi']['name'])) {
@@ -1750,10 +2089,39 @@ class Akademik extends CI_Controller
             $data['file_path'] = $this->upload->data('file_name');
         }
 
-        $data['kd'] = $this->input->post('kd');
-        $data['tp'] = $this->input->post('tp');
+        if (!empty($_FILES['image_materi']['name'])) {
+            $config_img['upload_path'] = './assets/materi/';
+            $config_img['allowed_types'] = 'jpg|jpeg|png|webp|gif';
+            $config_img['max_size'] = 5000;
+            if (!is_dir($config_img['upload_path'])) {
+                mkdir($config_img['upload_path'], 0777, true);
+            }
+            $this->load->library('upload', $config_img, 'upload_img');
+            if ($this->upload_img->do_upload('image_materi')) {
+                $data['image_path'] = $this->upload_img->data('file_name');
+            }
+        }
 
         $this->Materi_model->update_materi($id, $data);
+
+        // Auto Save to Bank CP/TP saat update juga agar sinkron
+        $jadwal_row = $this->db->get_where('tbl_jadwal', ['id' => $jadwal_id])->row();
+        if ($jadwal_row) {
+            $mapel_id = $jadwal_row->mapel_id;
+            if (!empty($data['kd'])) {
+                $exists = $this->db->get_where('tbl_bank_capaian', ['mapel_id' => $mapel_id, 'tipe' => 'CP', 'isi' => $data['kd']])->row();
+                if (!$exists) {
+                    $this->db->insert('tbl_bank_capaian', ['mapel_id' => $mapel_id, 'tipe' => 'CP', 'isi' => $data['kd']]);
+                }
+            }
+            if (!empty($data['tp'])) {
+                $exists = $this->db->get_where('tbl_bank_capaian', ['mapel_id' => $mapel_id, 'tipe' => 'TP', 'isi' => $data['tp']])->row();
+                if (!$exists) {
+                    $this->db->insert('tbl_bank_capaian', ['mapel_id' => $mapel_id, 'tipe' => 'TP', 'isi' => $data['tp']]);
+                }
+            }
+        }
+
         $this->session->set_flashdata('success', 'Materi berhasil diupdate');
         redirect('akademik/materi/' . $jadwal_id);
     }
@@ -1806,6 +2174,7 @@ class Akademik extends CI_Controller
 
         $this->load->model('Karya_model');
         $data['materi'] = $materi;
+        $data['jadwal'] = $jadwal;
         $data['respon'] = $this->Materi_model->get_all_respon_by_materi($materi_id);
         $data['curated_respon_ids'] = $this->Karya_model->get_curated_respon_ids_by_materi($materi_id);
         $data['info'] = [
@@ -2006,11 +2375,26 @@ class Akademik extends CI_Controller
         $materi_id = $this->input->post('materi_id');
         $kolom = $this->input->post('kolom_tujuan');
 
-        $allowed = ['tugas1', 'tugas2', 'tugas3', 'tugas4', 'uh1', 'uh2', 'uts', 'uas'];
+        $allowed = ['uts', 'uas', 'sikap'];
+        for ($i = 1; $i <= 15; $i++) {
+            $allowed[] = 'tugas' . $i;
+        }
+        for ($i = 1; $i <= 5; $i++) {
+            $allowed[] = 'uh' . $i;
+        }
+
         if (!in_array($kolom, $allowed)) {
             $this->session->set_flashdata('error', 'Kolom tujuan tidak valid!');
             redirect('akademik/respon_materi/' . $materi_id);
             return;
+        }
+
+        // Pastikan kolom tujuan ada di tbl_nilai_mapel jika belum ada
+        if (!$this->db->field_exists($kolom, 'tbl_nilai_mapel')) {
+            $this->load->dbforge();
+            $this->dbforge->add_column('tbl_nilai_mapel', [
+                $kolom => ['type' => 'FLOAT', 'default' => 0]
+            ]);
         }
 
         $materi = $this->db->get_where('tbl_materi', ['id' => $materi_id])->row();
@@ -2076,6 +2460,7 @@ class Akademik extends CI_Controller
             'bobot_sikap' => isset($jadwal['bobot_sikap']) ? intval($jadwal['bobot_sikap']) : 0,
             'jumlah_tugas' => isset($jadwal['jumlah_tugas']) ? intval($jadwal['jumlah_tugas']) : 4,
             'jumlah_uh' => isset($jadwal['jumlah_uh']) ? intval($jadwal['jumlah_uh']) : 2,
+            'kkm' => isset($jadwal['kkm']) ? intval($jadwal['kkm']) : 75,
         ];
 
         echo json_encode(['status' => true, 'data' => $bobot]);
@@ -2096,6 +2481,7 @@ class Akademik extends CI_Controller
         $bobot_sikap = intval($this->input->post('bobot_sikap'));
         $jumlah_tugas = intval($this->input->post('jumlah_tugas'));
         $jumlah_uh = intval($this->input->post('jumlah_uh'));
+        $kkm_input = $this->input->post('kkm');
 
         // Validasi
         if ($bobot_tugas + $bobot_uh + $bobot_ujian + $bobot_sikap != 100) {
@@ -2113,6 +2499,11 @@ class Akademik extends CI_Controller
             return;
         }
 
+        if ($kkm_input !== null && ($kkm_input === '' || !is_numeric($kkm_input) || (float) $kkm_input < 0 || (float) $kkm_input > 100)) {
+            echo json_encode(['status' => false, 'message' => 'KKM harus berupa angka antara 0-100.']);
+            return;
+        }
+
         $data = [
             'bobot_tugas' => $bobot_tugas,
             'bobot_uh' => $bobot_uh,
@@ -2121,6 +2512,7 @@ class Akademik extends CI_Controller
             'jumlah_tugas' => $jumlah_tugas,
             'jumlah_uh' => $jumlah_uh,
         ];
+        if ($kkm_input !== null) $data['kkm'] = (int) $kkm_input;
 
         $this->db->where('id', $jadwal_id);
         if ($this->db->update('tbl_jadwal', $data)) {
@@ -2168,12 +2560,90 @@ class Akademik extends CI_Controller
         $this->load->view('footer', $data);
     }
 
+    public function set_tagihan_kuis()
+    {
+        $this->output->set_content_type('application/json');
+        $level = $this->session->userdata('level');
+        if (!in_array($level, ['administrator', 'admin', 'guru'], true)) {
+            $this->output->set_output(json_encode(['status' => false, 'message' => 'Akses ditolak.']));
+            return;
+        }
+
+        $kuis_id = (int) $this->input->post('id');
+        $active = $this->input->post('active');
+        if ($kuis_id <= 0 || !in_array((string) $active, ['0', '1'], true)) {
+            $this->output->set_output(json_encode(['status' => false, 'message' => 'Data pengaturan tidak valid.']));
+            return;
+        }
+        $kuis = $this->Kuis_model->get_kuis_by_id($kuis_id);
+        if (!$kuis) {
+            $this->output->set_output(json_encode(['status' => false, 'message' => 'Kuis tidak ditemukan.']));
+            return;
+        }
+
+        if ($level === 'guru') {
+            $jadwal = $this->Jadwal_model->get_jadwal_by_id($kuis->jadwal_id);
+            $guru_id = $this->session->userdata('guru_id');
+            if (!$guru_id) {
+                $guru = $this->Guru_model->get_guru_by_nip($this->session->userdata('username'));
+                $guru_id = $guru ? (is_array($guru) ? $guru['guru_id'] : $guru->guru_id) : null;
+            }
+            if (!$guru_id) $guru_id = $this->session->userdata('user_id');
+            if (!$jadwal || (int) $jadwal->guru_id !== (int) $guru_id) {
+                $this->output->set_output(json_encode(['status' => false, 'message' => 'Kuis ini bukan jadwal yang Anda ampu.']));
+                return;
+            }
+        }
+
+        $saved = $this->Kuis_model->update_kuis($kuis_id, ['lapor_walikelas' => (int) $active]);
+        $this->output->set_output(json_encode([
+            'status' => (bool) $saved,
+            'active' => (int) $active,
+            'message' => $saved ? 'Pengaturan laporan wali kelas berhasil disimpan.' : 'Gagal menyimpan pengaturan.',
+        ]));
+    }
+
     public function simpan_kuis()
     {
         $id = $this->input->post('id');
         $jadwal_id = $this->input->post('jadwal_id');
         $is_susulan = $this->input->post('tipe_kuis') === 'susulan';
         $kuis_referensi_id = (int) $this->input->post('kuis_referensi_id');
+
+        $max_pelanggaran = (int) $this->input->post('max_pelanggaran');
+        if ($max_pelanggaran < 1) {
+            $max_pelanggaran = 3;
+        }
+        $limit_soal = max(0, (int) $this->input->post('limit_soal'));
+        $is_komposisi_soal = $this->input->post('is_komposisi_soal') ? 1 : 0;
+        $komposisi_soal = [
+            'pilihan_ganda' => max(0, (int) $this->input->post('komposisi_pg')),
+            'ceklis' => max(0, (int) $this->input->post('komposisi_ceklis')),
+            'matching' => max(0, (int) $this->input->post('komposisi_matching')),
+            'benar_salah' => max(0, (int) $this->input->post('komposisi_benar_salah')),
+            'isian' => max(0, (int) $this->input->post('komposisi_isian')),
+            'essai' => max(0, (int) $this->input->post('komposisi_essai')),
+        ];
+        if (!$is_komposisi_soal || array_sum($komposisi_soal) === 0) {
+            $is_komposisi_soal = 0;
+            $komposisi_json = null;
+        } else {
+            $komposisi_json = json_encode($komposisi_soal);
+        }
+        $is_sesi = $this->input->post('is_sesi') ? 1 : 0;
+        $tipe_sesi = $this->input->post('tipe_sesi', TRUE);
+        if (!in_array($tipe_sesi, ['ganjil_genap', 'besar_kecil'], TRUE)) {
+            $tipe_sesi = 'ganjil_genap';
+        }
+        $sesi_aktif = $this->input->post('sesi_aktif', TRUE);
+        if (!in_array($sesi_aktif, ['1', '2', 'all'], TRUE)) {
+            $sesi_aktif = '1';
+        }
+        $token_sesi_2 = trim((string) $this->input->post('token_sesi_2', TRUE));
+
+        if ($this->db->table_exists('tbl_kuis') && !$this->db->field_exists('max_pelanggaran', 'tbl_kuis')) {
+            $this->db->query("ALTER TABLE tbl_kuis ADD COLUMN max_pelanggaran INT(2) NOT NULL DEFAULT 3 AFTER require_guru_izin");
+        }
 
         $data = [
             'jadwal_id' => $jadwal_id,
@@ -2183,21 +2653,37 @@ class Akademik extends CI_Controller
             'waktu_mulai' => $this->input->post('waktu_mulai'),
             'waktu_selesai' => $this->input->post('waktu_selesai'),
             'token' => $this->input->post('token'),
-            'limit_soal' => $this->input->post('limit_soal') ? (int) $this->input->post('limit_soal') : 0,
+            'limit_soal' => $limit_soal,
             'random_opsi' => $this->input->post('random_opsi') ? 1 : 0,
             'tampilkan_nilai' => $this->input->post('tampilkan_nilai') ? 1 : 0,
             'require_guru_izin' => $this->input->post('require_guru_izin') ? 1 : 0,
+            'max_pelanggaran' => $max_pelanggaran,
+            'is_publik' => $this->input->post('is_publik') ? 1 : 0,
+            'deskripsi_publik' => $this->input->post('deskripsi_publik', TRUE) ?: null,
+            'is_komposisi_soal' => $is_komposisi_soal,
+            'komposisi_soal' => $komposisi_json,
+            'is_sesi' => $is_sesi,
+            'tipe_sesi' => $tipe_sesi,
+            'sesi_aktif' => $sesi_aktif,
+            'token_sesi_2' => $token_sesi_2 !== '' ? $token_sesi_2 : null,
             'guru_id' => $this->session->userdata('user_id')
         ];
 
         if ($id) {
             $existing = $this->Kuis_model->get_kuis_by_id($id);
-            if ($existing) {
-                $data['tipe_kuis'] = isset($existing->tipe_kuis) ? $existing->tipe_kuis : 'reguler';
-                $data['kuis_referensi_id'] = $existing->kuis_referensi_id ?? null;
+            if (!$existing) {
+                $this->session->set_flashdata('error', 'Kuis tidak ditemukan; pengaturan tidak dapat diperbarui.');
+                redirect('akademik/kuis/' . $jadwal_id);
+                return;
             }
-            $this->Kuis_model->update_kuis($id, $data);
-            $this->session->set_flashdata('success', 'Kuis berhasil disimpan');
+            $data['tipe_kuis'] = isset($existing->tipe_kuis) ? $existing->tipe_kuis : 'reguler';
+            $data['kuis_referensi_id'] = $existing->kuis_referensi_id ?? null;
+
+            if ($this->Kuis_model->update_kuis($id, $data)) {
+                $this->session->set_flashdata('success', 'Pengaturan kuis berhasil diperbarui.');
+            } else {
+                $this->session->set_flashdata('error', 'Gagal memperbarui pengaturan kuis. Silakan coba lagi.');
+            }
             redirect('akademik/kuis/' . $jadwal_id);
             return;
         }
@@ -2261,6 +2747,124 @@ class Akademik extends CI_Controller
                 return ['nim' => $s->nim, 'nama' => $s->nama];
             }, $siswa),
         ]));
+    }
+
+    public function get_breakdown_soal_ajax()
+    {
+        $level = $this->session->userdata('level');
+        if ($level != 'administrator' && $level != 'guru') {
+            $this->output
+                ->set_status_header(403)
+                ->set_content_type('application/json', 'utf-8')
+                ->set_output(json_encode(['status' => 'error', 'message' => 'Akses ditolak']));
+            return;
+        }
+
+        $kuis_id = (int) $this->input->get('kuis_id');
+        if ($kuis_id <= 0) {
+            $this->output
+                ->set_status_header(400)
+                ->set_content_type('application/json', 'utf-8')
+                ->set_output(json_encode(['status' => 'error', 'message' => 'ID kuis tidak valid']));
+            return;
+        }
+
+        if (!$this->Kuis_model->get_kuis_by_id($kuis_id)) {
+            $this->output
+                ->set_status_header(404)
+                ->set_content_type('application/json', 'utf-8')
+                ->set_output(json_encode(['status' => 'error', 'message' => 'Kuis tidak ditemukan']));
+            return;
+        }
+
+        $breakdown = $this->Kuis_model->get_breakdown_soal_by_kuis($kuis_id);
+        $this->output
+            ->set_content_type('application/json', 'utf-8')
+            ->set_output(json_encode($breakdown));
+    }
+
+    public function preview_sesi_siswa()
+    {
+        $level = $this->session->userdata('level');
+        if ($level != 'administrator' && $level != 'guru') {
+            $this->output
+                ->set_status_header(403)
+                ->set_content_type('application/json', 'utf-8')
+                ->set_output(json_encode(['status' => 'error', 'message' => 'Akses ditolak']));
+            return;
+        }
+
+        $rombel_id = (int) $this->input->get('rombel_id');
+        $tipe_sesi = $this->input->get('tipe_sesi', TRUE) ?: 'ganjil_genap';
+        if ($rombel_id <= 0 || !in_array($tipe_sesi, ['ganjil_genap', 'besar_kecil'], TRUE)) {
+            $this->output
+                ->set_status_header(400)
+                ->set_content_type('application/json', 'utf-8')
+                ->set_output(json_encode(['status' => 'error', 'message' => 'Parameter sesi tidak valid']));
+            return;
+        }
+
+        if (!$this->db->get_where('tbl_rombel', ['rombel_id' => $rombel_id])->row()) {
+            $this->output
+                ->set_status_header(404)
+                ->set_content_type('application/json', 'utf-8')
+                ->set_output(json_encode(['status' => 'error', 'message' => 'Rombel tidak ditemukan']));
+            return;
+        }
+
+        $preview = $this->Kuis_model->get_preview_pembagian_sesi($rombel_id, $tipe_sesi);
+        $this->output
+            ->set_content_type('application/json', 'utf-8')
+            ->set_output(json_encode($preview));
+    }
+
+    public function switch_sesi_kuis()
+    {
+        $level = $this->session->userdata('level');
+        $current_role = $this->session->userdata('current_role') ?: $level;
+        $allowed_roles = ['administrator', 'admin', 'superadmin', 'guru'];
+        if (!in_array($level, $allowed_roles, TRUE) && !in_array($current_role, $allowed_roles, TRUE)) {
+            $this->output->set_status_header(403)
+                ->set_content_type('application/json', 'utf-8')
+                ->set_output(json_encode(['status' => 'error', 'message' => 'Akses ditolak']));
+            return;
+        }
+
+        $kuis_id = (int) $this->input->post('kuis_id');
+        $sesi = $this->input->post('sesi', TRUE);
+        if ($kuis_id <= 0 || !in_array($sesi, ['1', '2', 'all'], TRUE)) {
+            $this->output->set_status_header(400)
+                ->set_content_type('application/json', 'utf-8')
+                ->set_output(json_encode(['status' => 'error', 'message' => 'Data sesi tidak valid']));
+            return;
+        }
+
+        $kuis = $this->Kuis_model->get_kuis_by_id($kuis_id);
+        if (!$kuis) {
+            $this->output->set_status_header(404)
+                ->set_content_type('application/json', 'utf-8')
+                ->set_output(json_encode(['status' => 'error', 'message' => 'Kuis tidak ditemukan']));
+            return;
+        }
+        if (empty($kuis->is_sesi)) {
+            $this->output->set_status_header(409)
+                ->set_content_type('application/json', 'utf-8')
+                ->set_output(json_encode(['status' => 'error', 'message' => 'Pembagian sesi belum diaktifkan untuk kuis ini']));
+            return;
+        }
+
+        if (!$this->Kuis_model->update_kuis($kuis_id, ['sesi_aktif' => $sesi])) {
+            $this->output->set_status_header(500)
+                ->set_content_type('application/json', 'utf-8')
+                ->set_output(json_encode(['status' => 'error', 'message' => 'Gagal mengubah sesi aktif']));
+            return;
+        }
+
+        $message = $sesi === 'all'
+            ? 'Akses Sesi 1 dan Sesi 2 berhasil dibuka.'
+            : 'Akses Sesi ' . $sesi . ' berhasil diaktifkan.';
+        $this->output->set_content_type('application/json', 'utf-8')
+            ->set_output(json_encode(['status' => 'success', 'message' => $message]));
     }
 
     public function update_waktu_kuis_ajax()
@@ -2659,6 +3263,8 @@ class Akademik extends CI_Controller
         $data['kuis'] = $this->Kuis_model->get_kuis_by_id($kuis_id);
         $data['hasil'] = $this->Kuis_model->get_hasil_by_kuis($kuis_id, $rombel_id);
         $data['soal'] = $this->Kuis_model->get_soal_by_kuis($kuis_id);
+        $data['hasil_umum'] = $this->Kuis_model->get_hasil_peserta_umum_by_kuis($kuis_id);
+        $data['total_peserta_umum'] = count($data['hasil_umum']);
 
         $this->db->select('r.rombel_id, r.rombel_nama, r.kelas');
         $this->db->from('tbl_rombel r');
@@ -2679,10 +3285,50 @@ class Akademik extends CI_Controller
         $this->db->where('k.id', $kuis_id);
         $data['info'] = $this->db->get()->row_array();
         $data['sekolah'] = $this->db->get('tbl_sekolah')->row_array();
+        $data['jadwal'] = !empty($data['kuis']) && !empty($data['kuis']->jadwal_id) ? $this->db->get_where('tbl_jadwal', ['id' => $data['kuis']->jadwal_id])->row() : null;
 
         $this->load->view('head', $data);
         $this->load->view('akademik/lihat_hasil_kuis', $data);
         $this->load->view('footer', $data);
+    }
+
+    public function hasil_kuis_realtime_ajax($kuis_id)
+    {
+        $level = $this->session->userdata('level');
+        $current_role = $this->session->userdata('current_role') ?: $level;
+        $allowed_roles = ['administrator', 'admin', 'superadmin', 'guru'];
+        if (!in_array($level, $allowed_roles, true) && !in_array($current_role, $allowed_roles, true)) {
+            $this->output->set_status_header(403)
+                ->set_content_type('application/json')
+                ->set_output(json_encode(['success' => false, 'message' => 'Akses ditolak']));
+            return;
+        }
+
+        $kuis_id = (int) $kuis_id;
+        if ($kuis_id < 1 || !$this->Kuis_model->get_kuis_by_id($kuis_id)) {
+            $this->output->set_status_header(404)
+                ->set_content_type('application/json')
+                ->set_output(json_encode(['success' => false, 'message' => 'Kuis tidak ditemukan']));
+            return;
+        }
+
+        $rombel_id = $this->input->get('rombel', true);
+        $rombel_id = ($rombel_id !== null && $rombel_id !== '') ? (int) $rombel_id : null;
+        $hasil = $this->Kuis_model->get_hasil_by_kuis($kuis_id, $rombel_id);
+        $results = [];
+        foreach ($hasil as $row) {
+            $results[] = [
+                'id' => (int) $row->id,
+                'skor' => round((float) $row->skor, 2),
+                'status' => (string) ($row->status ?? ''),
+                'waktu_selesai' => (string) ($row->waktu_selesai ?? ''),
+                'jumlah_pelanggaran' => (int) ($row->jumlah_pelanggaran ?? 0),
+            ];
+        }
+
+        $this->output->set_header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0')
+            ->set_content_type('application/json')
+            ->set_output(json_encode(['success' => true, 'results' => $results]));
     }
 
     public function beri_remedial_ajax()
@@ -2887,11 +3533,26 @@ class Akademik extends CI_Controller
         $kuis_id = $this->input->post('kuis_id');
         $kolom = $this->input->post('kolom_tujuan');
 
-        $allowed = ['tugas1', 'tugas2', 'tugas3', 'tugas4', 'uh1', 'uh2', 'uts', 'uas'];
+        $allowed = ['uts', 'uas', 'sikap'];
+        for ($i = 1; $i <= 15; $i++) {
+            $allowed[] = 'tugas' . $i;
+        }
+        for ($i = 1; $i <= 5; $i++) {
+            $allowed[] = 'uh' . $i;
+        }
+
         if (!in_array($kolom, $allowed)) {
             $this->session->set_flashdata('error', 'Kolom tujuan tidak valid!');
             redirect('akademik/lihat_hasil_kuis/' . $kuis_id);
             return;
+        }
+
+        // Pastikan kolom tujuan ada di tbl_nilai_mapel jika belum ada
+        if (!$this->db->field_exists($kolom, 'tbl_nilai_mapel')) {
+            $this->load->dbforge();
+            $this->dbforge->add_column('tbl_nilai_mapel', [
+                $kolom => ['type' => 'FLOAT', 'default' => 0]
+            ]);
         }
 
         $kuis = $this->db->get_where('tbl_kuis', ['id' => $kuis_id])->row();
@@ -2940,12 +3601,12 @@ class Akademik extends CI_Controller
             return;
         }
 
-        $total_bobot = 0;
+        $total_bobot_bank = 0;
         foreach ($soal as $s) {
-            $total_bobot += isset($s->bobot) ? floatval($s->bobot) : 1;
+            $total_bobot_bank += isset($s->bobot) ? floatval($s->bobot) : 1;
         }
 
-        if ($total_bobot <= 0) {
+        if ($total_bobot_bank <= 0) {
             $this->session->set_flashdata('error', 'Bobot soal tidak valid.');
             redirect('akademik/lihat_hasil_kuis/' . $kuis_id);
             return;
@@ -2954,16 +3615,27 @@ class Akademik extends CI_Controller
         $success_count = 0;
         foreach ($hasil_list as $h) {
             $jawaban = json_decode($h->jawaban_json, true) ?: [];
-            $skor_dapat = 0;
+            $selected_ids = json_decode((string) ($h->soal_terpilih ?? ''), true);
+            $soal_siswa = $soal;
+            if (is_array($selected_ids) && !empty($selected_ids)) {
+                $selected_ids = array_map('intval', $selected_ids);
+                $soal_siswa = array_values(array_filter($soal, function ($s) use ($selected_ids) {
+                    return in_array((int) $s->id, $selected_ids, true);
+                }));
+            }
 
-            foreach ($soal as $s) {
+            $skor_dapat = 0;
+            $total_bobot = 0;
+
+            foreach ($soal_siswa as $s) {
                 $user_ans = $jawaban[$s->id] ?? null;
                 $bobot = isset($s->bobot) ? floatval($s->bobot) : 1;
+                $total_bobot += $bobot;
                 $point = 0;
 
                 if ($user_ans !== null) {
                     if ($s->tipe_soal == 'pilihan_ganda' || $s->tipe_soal == 'benar_salah') {
-                        if ($user_ans == $s->jawaban_benar) $point = $bobot;
+                        if (strtoupper(trim((string) $user_ans)) === strtoupper(trim((string) $s->jawaban_benar))) $point = $bobot;
                     } elseif ($s->tipe_soal == 'ceklis') {
                         if (is_array($user_ans)) {
                             $kunci_arr = array_map('trim', explode(',', strtoupper($s->jawaban_benar)));
@@ -3022,7 +3694,7 @@ class Akademik extends CI_Controller
                 $skor_dapat += $point;
             }
 
-            $skor = ($skor_dapat / $total_bobot) * 100;
+            $skor = ($total_bobot > 0) ? ($skor_dapat / $total_bobot) * 100 : 0;
 
             $this->db->where('id', $h->id);
             if ($this->db->update('tbl_kuis_hasil', ['skor' => $skor])) {
@@ -3053,6 +3725,7 @@ class Akademik extends CI_Controller
         $data['rombel_filter'] = $rombel_id;
         $data['kuis'] = $this->Kuis_model->get_kuis_by_id($kuis_id);
         $data['hasil'] = $this->Kuis_model->get_hasil_by_kuis($kuis_id, $rombel_id);
+        $data['hasil_umum'] = $this->Kuis_model->get_hasil_peserta_umum_by_kuis($kuis_id);
         $data['soal'] = $this->Kuis_model->get_soal_by_kuis($kuis_id);
 
         $this->db->select('m.nama_mapel, r.rombel_nama, g.guru_namalengkap as nama_guru, g.guru_nip as nip_guru');
@@ -3144,6 +3817,11 @@ class Akademik extends CI_Controller
                         'deskripsi' => $m->deskripsi,
                         'link_video' => $m->link_video,
                         'file_path' => $m->file_path,
+                        'image_path' => $m->image_path ?? null,
+                        'tipe_materi' => $m->tipe_materi ?? 'dokumen',
+                        'jenis_lab' => $m->jenis_lab ?? null,
+                        'lab_url' => $m->lab_url ?? null,
+                        'konten_interaktif' => $m->konten_interaktif ?? null,
                         'kd' => $m->kd ?? null,
                         'tp' => $m->tp ?? null,
                         'guru_id' => $this->session->userdata('user_id'),
@@ -3175,6 +3853,7 @@ class Akademik extends CI_Controller
                 'random_opsi' => isset($k->random_opsi) ? (int) $k->random_opsi : 0,
                 'tampilkan_nilai' => isset($k->tampilkan_nilai) ? (int) $k->tampilkan_nilai : 0,
                 'require_guru_izin' => isset($k->require_guru_izin) ? (int) $k->require_guru_izin : 0,
+                'max_pelanggaran' => isset($k->max_pelanggaran) && (int) $k->max_pelanggaran > 0 ? (int) $k->max_pelanggaran : 3,
                 'tipe_kuis' => isset($k->tipe_kuis) ? $k->tipe_kuis : 'reguler',
                 'kuis_referensi_id' => $k->kuis_referensi_id ?? null,
                 'guru_id' => $this->session->userdata('user_id')
@@ -4103,5 +4782,81 @@ class Akademik extends CI_Controller
     {
         $_GET['export'] = 'print';
         $this->laporan_dinas();
+    }
+
+    /**
+     * Export Hasil Kuis Siswa Umum / Eksternal ke File Excel (.xlsx)
+     */
+    public function export_hasil_umum_excel($kuis_id)
+    {
+        $level = $this->session->userdata('level');
+        if ($level != 'administrator' && $level != 'guru') {
+            redirect('home');
+            return;
+        }
+
+        $kuis = $this->Kuis_model->get_kuis_by_id($kuis_id);
+        if (!$kuis) {
+            redirect('akademik/jadwal');
+            return;
+        }
+
+        $hasil_umum = $this->Kuis_model->get_hasil_peserta_umum_by_kuis($kuis_id);
+
+        require_once APPPATH . 'third_party/SimpleXLSXGen.php';
+
+        $data_excel = [
+            ['<b>REKAPITULASI NILAI KUIS SISWA UMUM / EKSTERNAL</b>'],
+            ['<b>SMAN 4 TASIKMALAYA</b>'],
+            ['Kuis: ' . $kuis->judul],
+            ['Tanggal Export: ' . date('d/m/Y H:i') . ' WIB'],
+            [],
+            ['Peringkat', 'Nomor Peserta', 'Nama Lengkap', 'Asal Sekolah / Instansi', 'No. WhatsApp', 'Email', 'Jawaban Benar', 'Skor Akhir', 'Status', 'Waktu Mulai', 'Waktu Selesai']
+        ];
+
+        $rank = 1;
+        foreach ($hasil_umum as $h) {
+            $data_excel[] = [
+                $rank++,
+                $h->nomor_peserta,
+                $h->nama_lengkap,
+                $h->asal_sekolah,
+                $h->no_wa,
+                $h->email ?: '-',
+                $h->jawaban_benar ?? 0,
+                (float)($h->skor ?? 0),
+                ucfirst($h->status ?? 'Belum'),
+                !empty($h->waktu_mulai) ? date('d/m/Y H:i', strtotime($h->waktu_mulai)) : '-',
+                !empty($h->waktu_selesai) ? date('d/m/Y H:i', strtotime($h->waktu_selesai)) : '-'
+            ];
+        }
+
+        $filename = 'Hasil_Kuis_Umum_' . preg_replace('/[^a-zA-Z0-9_-]/', '_', $kuis->judul) . '_' . date('Ymd_His') . '.xlsx';
+        SimpleXLSXGen::fromArray($data_excel)->downloadAs($filename);
+        exit;
+    }
+
+    /**
+     * Hapus Data Peserta Umum & Hasil Ujiannya
+     */
+    public function hapus_peserta_umum($peserta_id, $kuis_id)
+    {
+        $level = $this->session->userdata('level');
+        if ($level != 'administrator' && $level != 'guru') {
+            redirect('home');
+            return;
+        }
+
+        $peserta = $this->Kuis_model->get_peserta_umum_by_id($peserta_id);
+        if ($peserta) {
+            $this->db->where('kuis_id', (int)$kuis_id)
+                     ->where('siswa_nim', $peserta->nomor_peserta)
+                     ->delete('tbl_kuis_hasil');
+
+            $this->db->delete('tbl_kuis_peserta_umum', ['id' => (int)$peserta_id]);
+            $this->session->set_flashdata('success', 'Data peserta ' . htmlspecialchars($peserta->nama_lengkap) . ' berhasil dihapus.');
+        }
+
+        redirect('akademik/lihat_hasil_kuis/' . $kuis_id);
     }
 }

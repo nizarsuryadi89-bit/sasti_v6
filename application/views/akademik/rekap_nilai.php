@@ -108,6 +108,57 @@
     .badge-harian { background: #f1f5f9; color: #475569; border: 1px solid #e2e8f0; }
     .badge-uts-rp { background: #e0f2fe; color: #0369a1; border: 1px solid #bae6fd; }
 
+    .table-premium thead th.attendance-reference-header {
+        background-color: #e0f2fe !important;
+        color: #0c4a6e !important;
+        border-left: 1px solid #93c5fd !important;
+        border-right: 1px solid #93c5fd !important;
+    }
+
+    .table-premium tbody td.attendance-reference-cell {
+        background-color: #eff6ff !important;
+        border-left: 1px solid #bfdbfe;
+        border-right: 1px solid #bfdbfe;
+    }
+
+    .table-premium thead th.previous-grade-reference-header {
+        width: 82px;
+        min-width: 82px;
+        max-width: 82px;
+        background-color: #f3e8ff !important;
+        color: #581c87 !important;
+        border-left: 1px solid #c084fc !important;
+        border-right: 1px solid #c084fc !important;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        line-height: 1.15;
+    }
+
+    .table-premium tbody td.previous-grade-reference-cell {
+        width: 82px;
+        min-width: 82px;
+        max-width: 82px;
+        background-color: #faf5ff !important;
+        border-left: 1px solid #e9d5ff;
+        border-right: 1px solid #e9d5ff;
+        color: #581c87;
+        font-weight: 700;
+        white-space: normal;
+    }
+
+    .attendance-percent-badge {
+        display: inline-block;
+        min-width: 58px;
+        padding: 0.3rem 0.45rem;
+        border: 1px solid #2563eb;
+        border-radius: 999px;
+        background-color: #ffffff;
+        color: #1e3a8a;
+        font-size: 0.72rem;
+        font-weight: 800;
+        line-height: 1.2;
+    }
+
     .btn-premium {
         border-radius: 12px;
         padding: 0.5rem 1.25rem;
@@ -277,6 +328,7 @@
     }
 </style>
 
+<?php $kkm = isset($kkm) ? (int) $kkm : (isset($jadwal->kkm) ? (int) $jadwal->kkm : 75); ?>
 <div class="pengguna-body">
     <form action="<?= base_url('akademik/simpan_nilai') ?>" method="post">
         <input type="hidden" name="jadwal_id" value="<?= $info['id'] ?>">
@@ -306,7 +358,7 @@
         ob_start();
         ?>
         <button type="button" class="btn btn-premium btn-premium-light shadow-sm" data-bs-toggle="modal" data-bs-target="#modalSetupBobot">
-            <i class="bi bi-sliders"></i> Setup Bobot
+            <i class="bi bi-sliders"></i> Setup Bobot &amp; KKM
         </button>
         <button type="button" class="btn btn-premium btn-premium-light shadow-sm" data-bs-toggle="modal" data-bs-target="#modalSOP">
             <i class="bi bi-info-circle"></i> SOP
@@ -366,6 +418,34 @@
         </div>
 
         <!-- Grade Input Table -->
+        <section class="p-card shadow-sm border-start border-4 border-primary mb-3 p-3" aria-label="Ringkasan Standar Penilaian SSP">
+            <div class="row align-items-center g-3">
+                <div class="col-6 col-lg-4">
+                    <small class="d-block text-muted fw-bold text-uppercase">Rerata Kelas (Nilai Akhir)</small>
+                    <div class="d-flex align-items-center gap-2">
+                        <strong id="ssp-class-average" class="fs-4 text-dark" aria-live="polite">-</strong>
+                        <span id="ssp-average-result" class="badge bg-secondary">Menunggu nilai</span>
+                    </div>
+                    <small id="ssp-score-coverage" class="text-muted">0 dari <?= count($siswa) ?> siswa memiliki nilai</small>
+                </div>
+                <div class="col-6 col-lg-4">
+                    <small class="d-block text-muted fw-bold text-uppercase">Siswa dengan Nilai ≥ 90</small>
+                    <div class="d-flex align-items-center gap-2">
+                        <strong id="ssp-score-90-count" class="fs-4 text-dark" aria-live="polite">0</strong>
+                        <span class="text-muted">siswa</span>
+                        <span id="ssp-count-result" class="badge bg-secondary">Menunggu nilai</span>
+                    </div>
+                    <small class="text-muted">Syarat minimal 10 siswa</small>
+                </div>
+                <div class="col-12 col-lg-4 text-lg-end">
+                    <small class="d-block text-muted fw-bold text-uppercase">Status SSP Kelas</small>
+                    <span id="ssp-overall-result" class="badge bg-secondary fs-6 mt-1" aria-live="polite">Menunggu nilai</span>
+                    <small class="d-block text-muted mt-1">Memenuhi jika rerata ≥ 83 dan minimal 10 siswa mendapat nilai ≥ 90.</small>
+                </div>
+            </div>
+            <small class="d-block text-muted mt-2">Rerata dihitung dari nilai AKHIR yang sudah terisi; nilai kosong atau 0 tidak dihitung. Ringkasan diperbarui saat nilai diubah.</small>
+        </section>
+
         <div class="p-card shadow-sm border-0">
             <div class="table-responsive table-container-fixed">
                 <table class="table table-hover table-premium mb-0">
@@ -384,6 +464,10 @@
                             <th colspan="<?= $jumlah_uh ?>" class="bg-success text-white text-center opacity-75" id="th-group-uh">UH (<?= $bobot_uh ?>%)</th>
                             <th colspan="2" class="bg-info text-white text-center opacity-75" id="th-group-ujian">Ujian (<?= $bobot_ujian ?>%)</th>
                             <th class="bg-warning text-white text-center opacity-75" id="th-group-sikap">Sikap (<span id="display-bobot-sikap"><?= isset($jadwal->bobot_sikap) ? $jadwal->bobot_sikap : 0 ?></span>%)</th>
+                            <th rowspan="2" class="attendance-reference-header text-center align-middle" style="min-width: 85px;" title="Referensi nilai sikap; tidak termasuk bobot nilai">Kehadiran<br><small class="fw-normal">(Info)</small></th>
+                            <th rowspan="2" class="previous-grade-reference-header text-center align-middle" title="Referensi nilai akhir rapor semester sebelumnya; tidak termasuk bobot nilai">
+                                Nilai<br>Sebelumnya<br><small class="fw-normal"><?= html_escape($semester_sebelumnya_label ?: 'Belum ada arsip') ?></small>
+                            </th>
                             <th colspan="3" class="bg-dark text-white text-center opacity-75">Rekap Report</th>
                             <th class="bg-secondary text-white text-center opacity-75" style="border-left: 2px solid white;">Capaian Pembelajaran</th>
                         </tr>
@@ -444,7 +528,15 @@
                                                     <div class="siswa-initial"><?= strtoupper(substr($s['nama'], 0, 1)) ?></div>
                                             <?php endif; ?>
                                             <div class="text-truncate" style="max-width: 180px;">
-                                                <div class="fw-bold text-dark small mb-0"><?= htmlspecialchars($s['nama']) ?></div>
+                                                <div class="d-flex align-items-center gap-1">
+                                                    <div class="fw-bold text-dark small mb-0 text-truncate flex-grow-1"><?= htmlspecialchars($s['nama']) ?></div>
+                                                    <?php if (!empty($show_ranking_paralel) && $s['ranking_paralel'] !== null): ?>
+                                                        <span class="badge rounded-pill flex-shrink-0" style="font-size: 0.58rem; padding: 2px 4px; background: #dcfce7; color: #166534; border: 1px solid #86efac;"
+                                                            title="Peringkat paralel berdasarkan rerata seluruh mapel <?= html_escape($semester_sebelumnya_label ?: 'semester lalu') ?> (rerata <?= number_format((float) $s['rerata_semester_sebelumnya_paralel'], 2) ?>): #<?= (int) $s['ranking_paralel'] ?> dari <?= (int) $ranking_paralel_eligible_count ?> siswa eligible">
+                                                            P#<?= (int) $s['ranking_paralel'] ?>
+                                                        </span>
+                                                    <?php endif; ?>
+                                                </div>
                                                 <div class="d-flex align-items-center gap-1">
                                                     <div class="text-muted smaller" style="font-size: 0.75rem;"><?= $s['nim'] ?></div>
                                                     
@@ -481,6 +573,25 @@
                                     ?>
                                     <td class="p-1 align-middle" title="Rekomendasi sistem berdasarkan kedisiplinan: <?= $rekomendasi_sikap ?>">
                                         <input type="number" name="nilai[<?= $s['nim'] ?>][sikap]" class="input-nilai fw-bold text-warning" value="<?= $nilai_sikap_tampil ?>" placeholder="<?= $rekomendasi_sikap ?>" style="<?= $s['sikap'] == 0 ? 'background: #fffbeb; border-color: #fde68a;' : '' ?>">
+                                    </td>
+
+                                    <td class="text-center align-middle attendance-reference-cell">
+                                        <?php if ($s['kehadiran_persen'] !== null): ?>
+                                            <span class="attendance-percent-badge" title="Hadir <?= $s['kehadiran_hadir'] ?> dari <?= $s['kehadiran_total'] ?> pertemuan">
+                                                <?= number_format((float) $s['kehadiran_persen'], 1) ?>%
+                                            </span>
+                                        <?php else: ?>
+                                            <span class="text-muted" title="Belum ada data absensi">-</span>
+                                        <?php endif; ?>
+                                    </td>
+
+                                    <td class="text-center align-middle previous-grade-reference-cell"
+                                        title="Referensi saja; tidak masuk ke perhitungan nilai semester ini">
+                                        <?php if ($s['nilai_semester_sebelumnya'] !== null): ?>
+                                            <?= number_format((float) $s['nilai_semester_sebelumnya'], 0) ?>
+                                        <?php else: ?>
+                                            <span class="text-muted fw-normal">-</span>
+                                        <?php endif; ?>
                                     </td>
 
                                     <td class="text-center align-middle bg-light bg-opacity-50">
@@ -520,9 +631,9 @@
                                         $na_php = ($avg_tugas_php * $bobot_tugas + $avg_uh_php * $bobot_uh + $avg_ujian_php * $bobot_ujian + $sikap_php * $bobot_sikap) / 100;
 
                                         $na_class = '';
-                                        if ($na_php >= 85)
+                                        if ($na_php >= max(85, $kkm))
                                             $na_class = 'final-score-high';
-                                        elseif ($na_php >= 75)
+                                        elseif ($na_php >= $kkm)
                                             $na_class = 'final-score-med';
                                         elseif ($na_php > 0)
                                             $na_class = 'final-score-low';
@@ -537,16 +648,16 @@
                                         </div>
                                     </td>
                                     <td class="text-center align-middle bg-warning bg-opacity-5">
-                                        <div class="final-score-badge <?= $na_class ?>" data-na>
+                                        <div class="final-score-badge <?= $na_class ?>" data-na data-score="<?= $na_php > 0 ? number_format($na_php, 4, '.', '') : '' ?>">
                                             <?= ($na_php > 0) ? number_format($na_php, 1) : '<span class="text-muted fw-normal">-</span>' ?>
                                         </div>
                                     </td>
                                     
                                     <!-- Auto Generated Description -->
                                     <td class="align-middle px-3 border-start">
-                                        <?php if ($na_php >= 85): ?>
+                                        <?php if ($na_php >= max(85, $kkm)): ?>
                                             <div class="deskripsi-text fw-medium small text-success">Sangat Baik dalam menguasai seluruh ruang lingkup materi dan indikator capaian kompetensi dasar.</div>
-                                        <?php elseif ($na_php >= 75): ?>
+                                        <?php elseif ($na_php >= $kkm): ?>
                                             <div class="deskripsi-text fw-medium small text-dark">Baik dalam menguasai kompetensi yang diharapkan, namun masih perlu sedikit peningkatan fokus.</div>
                                         <?php elseif ($na_php > 0): ?>
                                             <div class="deskripsi-text fw-bold small text-danger"><i class="bi bi-exclamation-square-fill"></i> Memerlukan bimbingan lebih lanjut serta pendekatan Remedial untuk mencapai standar minimal KKM.</div>
@@ -727,6 +838,15 @@
                     </div>
                 </div>
 
+                <div class="mt-4 p-3 rounded-4 border border-warning-subtle bg-warning bg-opacity-10">
+                    <label for="kkm_input" class="form-label fw-bold text-dark mb-1">KKM Kelas Ini</label>
+                    <div class="input-group input-group-lg">
+                        <input type="number" id="kkm_input" class="form-control border-warning" min="0" max="100" step="1" value="<?= $kkm ?>">
+                        <span class="input-group-text bg-warning fw-bold">KKM</span>
+                    </div>
+                    <small class="text-muted">Disimpan khusus untuk jadwal/mapel ini dan dipakai untuk status tuntas serta deskripsi remedial.</small>
+                </div>
+
                 <div class="alert alert-info rounded-4 small py-3 mt-4 border-0">
                     <i class="bi bi-info-circle-fill me-2"></i>
                     <strong>Catatan:</strong> Perubahan konfigurasi akan mempengaruhi perhitungan nilai akhir semua siswa di kelas ini. Pastikan untuk menyimpan setelah perubahan.
@@ -745,7 +865,8 @@
 <script>
     $(document).ready(function () {
         // ========== INISIALISASI VARIABEL GLOBAL ==========
-        let bobotConfig = { bobot_tugas: 30, bobot_uh: 30, bobot_ujian: 40, bobot_sikap: 0, jumlah_tugas: 4, jumlah_uh: 2 };
+        let bobotConfig = { bobot_tugas: 30, bobot_uh: 30, bobot_ujian: 40, bobot_sikap: 0, jumlah_tugas: 4, jumlah_uh: 2, kkm: <?= $kkm ?> };
+        let kkm = <?= $kkm ?>;
 
         // ========== LOAD COLUMN SELECTION STATE ==========
         $('.col-check').each(function() {
@@ -763,6 +884,51 @@
             $('#photoName').text($(this).data('nama'));
             $('#modalPhoto').modal('show');
         });
+
+        function updateSSPSummary() {
+            let totalNilai = 0;
+            let jumlahNilai = 0;
+            let jumlahNilai90 = 0;
+
+            $('table tbody tr').each(function() {
+                let nilaiAkhir = parseFloat($(this).find('[data-na]').attr('data-score'));
+                if (!Number.isFinite(nilaiAkhir) || nilaiAkhir <= 0) return;
+
+                totalNilai += nilaiAkhir;
+                jumlahNilai++;
+                if (nilaiAkhir >= 90) jumlahNilai90++;
+            });
+
+            let rerataKelas = jumlahNilai ? totalNilai / jumlahNilai : 0;
+            let memenuhiRerata = jumlahNilai > 0 && rerataKelas >= 83;
+            let memenuhiJumlahNilai90 = jumlahNilai90 >= 10;
+            let statusSiap = jumlahNilai > 0;
+
+            $('#ssp-class-average').text(
+                statusSiap
+                    ? rerataKelas.toLocaleString('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+                    : '-'
+            );
+            $('#ssp-score-coverage').text('Nilai terisi: ' + jumlahNilai + ' dari <?= count($siswa) ?> siswa');
+            $('#ssp-score-90-count').text(jumlahNilai90);
+
+            function setSSPBadge(selector, passed, ready, passedText) {
+                $(selector)
+                    .removeClass('bg-success bg-warning bg-secondary text-dark')
+                    .addClass(!ready ? 'bg-secondary' : (passed ? 'bg-success' : 'bg-warning text-dark'))
+                    .text(!ready ? 'Menunggu nilai' : (passed ? passedText : 'Belum memenuhi'));
+            }
+
+            setSSPBadge('#ssp-average-result', memenuhiRerata, statusSiap, 'Rerata memenuhi');
+            setSSPBadge('#ssp-count-result', memenuhiJumlahNilai90, statusSiap, 'Jumlah memenuhi');
+            setSSPBadge(
+                '#ssp-overall-result',
+                memenuhiRerata && memenuhiJumlahNilai90,
+                statusSiap,
+                'Memenuhi SSP'
+            );
+        }
+        updateSSPSummary();
 
         // Focus styling
         $('.input-nilai').on('focus', function() {
@@ -836,6 +1002,7 @@
             let badgeUTS = row.find('[data-uts-rp]');
             let badgeNA = row.find('[data-na]');
             let desc = row.find('.deskripsi-text');
+            badgeNA.attr('data-score', na > 0 ? na : '');
 
             // Update Harian & UTS RP
             badgeHarian.text(avg_harian > 0 ? avg_harian.toLocaleString('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : '-');
@@ -845,13 +1012,13 @@
                 badgeNA.text(na > 0 ? na.toLocaleString('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : '-');
                 badgeNA.removeClass('final-score-high final-score-med final-score-low');
 
-                if (na >= 85) badgeNA.addClass('final-score-high');
-                else if (na >= 75) badgeNA.addClass('final-score-med');
+                if (na >= Math.max(85, kkm)) badgeNA.addClass('final-score-high');
+                else if (na >= kkm) badgeNA.addClass('final-score-med');
                 else if (na > 0) badgeNA.addClass('final-score-low');
 
-                if (scoreForDesc >= 85) {
+                if (scoreForDesc >= Math.max(85, kkm)) {
                     desc.attr('class', 'deskripsi-text fw-medium small text-success').text('Sangat Baik secara keseluruhan, utamanya dalam menguasai' + teksTopik + '.');
-                } else if (scoreForDesc >= 75) {
+                } else if (scoreForDesc >= kkm) {
                     desc.attr('class', 'deskripsi-text fw-medium small text-dark').text('Menunjukkan pemahaman yang Baik secara umum, tetapi masih memerlukan sedikit ketelitian' + teksTopik + '.');
                 } else {
                     desc.attr('class', 'deskripsi-text fw-bold small text-danger').html('<i class="bi bi-exclamation-square-fill"></i> Perlu bimbingan dan pendampingan khusus (Remedial)' + teksTopik + '.');
@@ -861,6 +1028,7 @@
                 badgeNA.removeClass('final-score-high final-score-med final-score-low');
                 desc.attr('class', 'deskripsi-text fw-medium small text-muted fst-italic').text('Data capaian belum memadai.');
             }
+            updateSSPSummary();
         }
 
         function updateReportLinks() {
@@ -940,6 +1108,8 @@
                 .then(data => {
                     if (data.status) {
                         bobotConfig = data.data;
+                        kkm = parseInt(bobotConfig.kkm, 10) || 0;
+                        $('#kkm_input').val(kkm);
                         $('#bobot_tugas').val(bobotConfig.bobot_tugas);
                         $('#bobot_uh').val(bobotConfig.bobot_uh);
                         $('#bobot_ujian').val(bobotConfig.bobot_ujian);
@@ -1084,6 +1254,7 @@
             formData.append('bobot_sikap', sikap);
             formData.append('jumlah_tugas', $('#jumlah_tugas').val());
             formData.append('jumlah_uh', $('#jumlah_uh').val());
+            formData.append('kkm', $('#kkm_input').val());
 
             fetch('<?= base_url('akademik/simpan_bobot_jadwal') ?>', {
                 method: 'POST',
@@ -1093,6 +1264,9 @@
                 .then(data => {
                     if (data.status) {
                         alert('✅ Konfigurasi bobot berhasil disimpan!');
+                        kkm = parseInt($('#kkm_input').val(), 10) || 0;
+                        bobotConfig.kkm = kkm;
+                        $('table tbody tr').each(function() { updateSatuBaris($(this)); });
                         bootstrap.Modal.getInstance(document.getElementById('modalSetupBobot')).hide();
                         loadBobotConfig();
                         // Recalculate all rows dengan bobot baru

@@ -19,7 +19,7 @@
     <?php endif; ?>
 
     <!-- 1. HERO BANNER: INFORMASI KELAS & NAVIGASI CEPAT -->
-    <div class="card border-0 rounded-4 shadow-sm mb-4 overflow-hidden" style="background: radial-gradient(circle at 90% 10%, rgba(255,255,255,0.15) 0%, rgba(255,255,255,0) 50%), linear-gradient(135deg, #1e3a8a 0%, #2563eb 50%, #3b82f6 100%);">
+    <div class="card border-0 rounded-4 shadow-sm mb-4" style="background: radial-gradient(circle at 90% 10%, rgba(255,255,255,0.15) 0%, rgba(255,255,255,0) 50%), linear-gradient(135deg, #1e3a8a 0%, #2563eb 50%, #3b82f6 100%); position: relative; z-index: 10;">
         <div class="card-body p-4 text-white">
             <!-- Row Atas: Judul Kelas & Tombol Utama Raport -->
             <div class="row align-items-center g-3 mb-3">
@@ -70,6 +70,22 @@
                         <i class="bi bi-graph-up"></i>
                         <span>Progress Nilai</span>
                     </a>
+                    <div class="btn-group">
+                        <button type="button" class="btn btn-sm btn-outline-light rounded-pill px-3 py-1 bg-white bg-opacity-10 border-white border-opacity-25 text-white fw-medium dropdown-toggle d-inline-flex align-items-center gap-1" data-bs-toggle="dropdown" aria-expanded="false">
+                            <i class="bi bi-table"></i>
+                            <span>Cek Leger</span>
+                        </button>
+                        <ul class="dropdown-menu dropdown-menu-end shadow border-0 rounded-3" style="z-index: 1060;">
+                            <li><h6 class="dropdown-header small fw-bold">Pilih Leger Semester</h6></li>
+                            <?php for ($ls = 1; $ls <= 6; $ls++): ?>
+                                <li>
+                                    <a class="dropdown-item small fw-semibold" href="<?= base_url('walikelas/leger/' . $ls) ?>">
+                                        <i class="bi bi-file-earmark-spreadsheet text-primary me-2"></i>Leger Semester <?= $ls ?>
+                                    </a>
+                                </li>
+                            <?php endfor; ?>
+                        </ul>
+                    </div>
                     <a href="<?= base_url('walikelas/jurnal') ?>" class="btn btn-sm btn-outline-light rounded-pill px-3 py-1 bg-white bg-opacity-10 border-white border-opacity-25 text-white fw-medium d-inline-flex align-items-center gap-1">
                         <i class="bi bi-journal-text"></i>
                         <span>Jurnal Kelas</span>
@@ -535,7 +551,7 @@
                                         <?php endif; ?>
 
                                         <?php if ($s->alpa > 0): ?>
-                                            <span class="badge bg-danger bg-opacity-20 text-danger rounded-pill px-2 py-0" style="font-size: 0.65rem;" title="Alpa <?= $s->alpa ?> kali">
+                                            <span class="badge bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25 rounded-pill px-2 py-0" style="font-size: 0.65rem;" title="Alpa <?= $s->alpa ?> kali">
                                                 <i class="bi bi-x-circle"></i> <?= $s->alpa ?> A
                                             </span>
                                         <?php endif; ?>

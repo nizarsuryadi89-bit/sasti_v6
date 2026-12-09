@@ -55,6 +55,11 @@ class Sarpras_access
             return true;
         }
         if ($status === 401 && !$this->ci->input->is_ajax_request()) {
+            // Hapus identitas kedaluwarsa agar Auth tidak mengarahkan kembali ke Home lalu Sarpras.
+            $this->ci->session->unset_userdata([
+                'user_id', 'level', 'username', 'nama', 'roles', 'current_role',
+                'has_switched_role', 'is_kepsek', 'active_anak', 'nis_siswa',
+            ]);
             redirect('auth');
             return false;
         }
@@ -210,6 +215,90 @@ class Sarpras_access
                 ->set_output(json_encode(['success' => false, 'message' => $message]));
         } else {
             show_error($message, $status, 'Akses Sarpras');
+        }
+    }
+
+    /** Pastikan menu & submenu Sarana Prasarana terdaftar di tbl_menu dan tbl_submenu. */
+    public function ensure_menu_registered()
+    {
+        $db = $this->ci->db;
+        if (!$db->table_exists('tbl_menu')) {
+            return;
+        }
+
+        $db->reset_query();
+        $menu = $db->where('url', 'sarpras')->get('tbl_menu')->row();
+        if (!$menu) {
+            $db->reset_query();
+            $menu = $db->where('title', 'Sarpras')->or_where('title', 'Sarana Prasarana')->get('tbl_menu')->row();
+        }
+
+        if (!$menu) {
+            $fields_m = $db->list_fields('tbl_menu');
+            $m_data = [
+                'title'      => 'Sarpras',
+                'url'        => '#',
+                'akses_role' => 'administrator,superadmin,admin,guru,operator,wakasek,kepsek',
+                'urutan'     => 10,
+                'is_active'  => 1,
+            ];
+            if (in_array('kategori', $fields_m, true)) {
+                $m_data['kategori'] = 'Sarana Prasarana';
+            }
+            if (in_array('icon', $fields_m, true)) {
+                $m_data['icon'] = 'bi bi-buildings';
+            }
+            $db->insert('tbl_menu', $m_data);
+            $menu_id = (int) $db->insert_id();
+        } else {
+            $menu_id = (int) $menu->id;
+            if ($menu->url !== '#') {
+                $db->where('id', $menu_id)->update('tbl_menu', ['url' => '#']);
+            }
+        }
+
+        if ($menu_id <= 0 || !$db->table_exists('tbl_submenu')) {
+            return;
+        }
+
+        $this->ci->config->load('sarpras', true);
+        $items = $this->ci->config->item('menu', 'sarpras');
+        if (!is_array($items) || empty($items)) {
+            $items = [
+                ['label' => 'Dashboard Sarpras', 'url' => 'sarpras/dashboard'],
+                ['label' => 'Master Area', 'url' => 'sarpras/area'],
+                ['label' => 'Master Gedung', 'url' => 'sarpras/gedung'],
+                ['label' => 'Master Lantai', 'url' => 'sarpras/lantai'],
+                ['label' => 'Master Ruangan', 'url' => 'sarpras/ruangan'],
+                ['label' => 'Kategori Barang', 'url' => 'sarpras/kategori_barang'],
+                ['label' => 'Master Barang', 'url' => 'sarpras/barang'],
+                ['label' => 'Data Inventaris', 'url' => 'sarpras/inventaris'],
+            ];
+        }
+
+        $fields_s = $db->list_fields('tbl_submenu');
+        $urutan = 1;
+        foreach ($items as $item) {
+            $url = $item['url'];
+            $exists = $db->where('url', $url)->get('tbl_submenu')->row();
+            if (!$exists) {
+                $s_data = [
+                    'menu_id'    => $menu_id,
+                    'title'      => $item['label'],
+                    'url'        => $url,
+                    'akses_role' => $menu ? ($menu->akses_role ?: 'administrator,superadmin,admin') : 'administrator,superadmin,admin,guru,operator,wakasek,kepsek',
+                    'urutan'     => $urutan,
+                    'is_active'  => 1,
+                ];
+                if (in_array('kategori_submenu', $fields_s, true)) {
+                    $s_data['kategori_submenu'] = 'Sarana Prasarana';
+                }
+                if (in_array('icon', $fields_s, true)) {
+                    $s_data['icon'] = 'bi bi-building';
+                }
+                $db->insert('tbl_submenu', $s_data);
+            }
+            $urutan++;
         }
     }
 }

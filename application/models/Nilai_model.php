@@ -5,11 +5,12 @@ class Nilai_model extends CI_Model
 {
     public function get_all_nilai()
     {
-        // Join siswa dan mapel untuk mendapatkan nama siswa dan nama mapel
+        // Join siswa dan mapel untuk mendapatkan nama siswa aktif saja (status = '1')
         $this->db->select('n.*, s.nama as nama_siswa, s.foto, r.rombel_nama as rombel_nama');
         $this->db->from('tbl_nilai n');
-        $this->db->join('tbl_siswa s', 'n.nim = s.nim', 'left');
+        $this->db->join('tbl_siswa s', 'n.nim = s.nim', 'inner');
         $this->db->join('tbl_rombel r', 's.rombel_id = r.rombel_id', 'left');
+        $this->db->where('s.status', '1');
         $this->db->order_by('s.nama', 'ASC');
         $query = $this->db->get();
         return $query->result_array();
@@ -43,8 +44,9 @@ class Nilai_model extends CI_Model
     {
         $this->db->select('n.*, s.nama as nama_siswa, r.rombel_nama as rombel_nama');
         $this->db->from('tbl_nilai n');
-        $this->db->join('tbl_siswa s', 'n.nim = s.nim', 'left');
+        $this->db->join('tbl_siswa s', 'n.nim = s.nim', 'inner');
         $this->db->join('tbl_rombel r', 's.rombel_id = r.rombel_id', 'left');
+        $this->db->where('s.status', '1');
         $this->db->where('r.rombel_id', $rombel_id);
         $this->db->order_by('s.nama', 'ASC');
 

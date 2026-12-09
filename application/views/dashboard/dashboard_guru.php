@@ -28,6 +28,25 @@ if (!empty($siswa_ultah_kelas_guru)) {
 }
 $ada_ultah = (!empty($guru_ultah_hari_ini) || !empty($siswa_ultah_hari_ini) || !empty($siswa_ultah_kelas_guru));
 
+// ============================================================
+// FORMAT TEKS UCAPAN ULANG TAHUN UNTUK COPY & WHATSAPP
+// ============================================================
+$ultah_names_list = [];
+if (!empty($guru_ultah_hari_ini)) {
+    foreach ($guru_ultah_hari_ini as $gu) {
+        $ultah_names_list[] = trim($gu->guru_namalengkap) . ' (Guru)';
+    }
+}
+$list_siswa_ultah_all = !empty($siswa_ultah_hari_ini) ? $siswa_ultah_hari_ini : ($siswa_ultah_kelas_guru ?? []);
+if (!empty($list_siswa_ultah_all)) {
+    foreach ($list_siswa_ultah_all as $su) {
+        $r_nama = trim($su->rombel_nama ?? 'Siswa');
+        $ultah_names_list[] = trim($su->nama) . (!empty($r_nama) ? ' (' . $r_nama . ')' : '');
+    }
+}
+$nama_akun_ttd = $this->session->userdata('nama') ?? $this->session->userdata('username') ?? 'Guru';
+$default_teks_ucapan = "Assalamualaikum\nSeluruh warga PATAS mengucapkan\nSelamat Ulang Tahun \n" . implode("\n", $ultah_names_list) . "\nSemoga di usia yg baru ini, semakin semangat belajar, dimudahkan dalam  menggapai cita2 dan terus menjadi pribadi yg membanggakan. Aamiin...";
+
 // Informasi mapel guru
 $informasi_guru = "Guru / Staf";
 if (!empty($jadwal_guru)) {
@@ -262,7 +281,7 @@ $hari_ini_str = $hari_map_view[date('l')] ?? date('l');
                         <span class="fw-bold" style="color:#be185d; font-size: 0.9rem;">Ulang Tahun Hari Ini! 🎉</span>
                         <span class="badge rounded-pill" style="background:#fce7f3; color:#be185d; font-size:0.65rem;">Keluarga SMAN 4</span>
                     </div>
-                    <div class="d-flex flex-wrap gap-1.5 align-items-center">
+                    <div class="d-flex flex-wrap gap-1.5 align-items-center mb-2.5">
                         <?php if (!empty($guru_ultah_hari_ini)): ?>
                             <?php foreach($guru_ultah_hari_ini as $gu): ?>
                                 <span class="badge bg-white text-dark border border-warning-subtle rounded-pill px-2.5 py-1 small fw-bold shadow-sm d-inline-flex align-items-center gap-1">
@@ -285,6 +304,18 @@ $hari_ini_str = $hari_map_view[date('l')] ?? date('l');
                                 </span>
                             </a>
                         <?php endforeach; ?>
+                    </div>
+
+                    <!-- Action Buttons Mobile -->
+                    <div class="d-flex align-items-center gap-2 pt-2 border-top" style="border-color: rgba(236,72,153,0.2) !important;">
+                        <button type="button" class="btn btn-sm btn-light border shadow-sm fw-bold rounded-pill px-3 py-1 d-inline-flex align-items-center gap-1.5 btn-copy-ultah-action" onclick="copyUcapanUltah()" style="color: #be185d; border-color: #fbcfe8; background: #fff; font-size: 0.78rem;">
+                            <i class="bi bi-clipboard-check-fill" style="color: #be185d;"></i>
+                            <span>Salin Ucapan</span>
+                        </button>
+                        <button type="button" class="btn btn-sm text-white fw-bold rounded-pill px-3 py-1 shadow-sm d-inline-flex align-items-center gap-1.5" onclick="openModalUcapanUltah()" style="background: #25D366; border: none; font-size: 0.78rem;">
+                            <i class="bi bi-whatsapp"></i>
+                            <span>Kirim / Pratinjau</span>
+                        </button>
                     </div>
                 </div>
             </div>
@@ -504,11 +535,24 @@ $hari_ini_str = $hari_map_view[date('l')] ?? date('l');
          style="background: linear-gradient(135deg, #fdf2f8 0%, #fff1f2 40%, #fef3c7 100%); border-left: 5px solid #ec4899 !important; border-radius: 16px;">
         <span style="font-size: 2.2rem; line-height: 1;" class="flex-shrink-0">🎂</span>
         <div class="flex-grow-1 overflow-hidden">
-            <div class="d-flex align-items-center gap-2 mb-1.5 flex-wrap">
-                <span class="fw-bold" style="color: #9d174d; font-size: 0.95rem;">Ulang Tahun Hari Ini! 🎉</span>
-                <span class="badge rounded-pill px-2.5 py-1" style="background: #fce7f3; color: #be185d; font-size: 0.72rem; font-weight: 600;">
-                    Keluarga SMAN 4
-                </span>
+            <div class="d-flex align-items-center justify-content-between gap-2 mb-2 flex-wrap">
+                <div class="d-flex align-items-center gap-2">
+                    <span class="fw-bold" style="color: #9d174d; font-size: 0.95rem;">Ulang Tahun Hari Ini! 🎉</span>
+                    <span class="badge rounded-pill px-2.5 py-1" style="background: #fce7f3; color: #be185d; font-size: 0.72rem; font-weight: 600;">
+                        Keluarga SMAN 4
+                    </span>
+                </div>
+                <!-- Action Buttons Desktop -->
+                <div class="d-flex align-items-center gap-2">
+                    <button type="button" class="btn btn-sm btn-light border shadow-sm fw-bold rounded-pill px-3 py-1.5 d-inline-flex align-items-center gap-1.5 btn-copy-ultah-action" onclick="copyUcapanUltah()" title="Salin teks ucapan ke clipboard" style="color: #be185d; border-color: #fbcfe8; background: #fff; font-size: 0.82rem;">
+                        <i class="bi bi-clipboard-check-fill" style="color: #be185d;"></i>
+                        <span>Salin Ucapan</span>
+                    </button>
+                    <button type="button" class="btn btn-sm text-white fw-bold rounded-pill px-3 py-1.5 shadow-sm d-inline-flex align-items-center gap-1.5" onclick="openModalUcapanUltah()" title="Lihat pratinjau teks & kirim via WhatsApp" style="background: #25D366; border: none; font-size: 0.82rem;">
+                        <i class="bi bi-whatsapp"></i>
+                        <span>Kirim / Pratinjau</span>
+                    </button>
+                </div>
             </div>
             <div class="d-flex flex-wrap gap-2 align-items-center">
                 <!-- Bapak/Ibu Guru & Staf -->
@@ -665,6 +709,7 @@ $hari_ini_str = $hari_map_view[date('l')] ?? date('l');
                                                     <ul class="dropdown-menu dropdown-menu-end shadow-lg border-0 rounded-4" style="font-size:.83rem;">
                                                         <?php if($is_ppp): ?>
                                                         <li><a class="dropdown-item py-2" href="<?= base_url('absensi_ppp/rekap_ranking') ?>"><i class="bi bi-trophy me-2 text-warning"></i>Rekap Ranking PPP</a></li>
+                                                        <li><a class="dropdown-item py-2" href="<?= base_url('poeibu') ?>"><i class="bi bi-coin me-2 text-success"></i>Pelaporan Poe Ibu</a></li>
                                                         <?php else: ?>
                                                         <li><a class="dropdown-item py-2" href="<?= base_url('akademik/rekap_absen/'.$j->id) ?>"><i class="bi bi-clipboard2-check me-2 text-success"></i>Rekap Absensi</a></li>
                                                         <li><a class="dropdown-item py-2" href="<?= base_url('akademik/portofolio_pembelajaran/'.$j->id) ?>"><i class="bi bi-briefcase me-2 text-dark"></i>Portofolio & Ketuntasan</a></li>
@@ -1136,6 +1181,135 @@ $(document).ready(function() {
 <?php endif; ?>
 
 <?php $this->load->view('dashboard/modal_petugas'); ?>
+
+<?php if ($ada_ultah): ?>
+<!-- ============================================================
+     MODAL PRATINJAU & KIRIM UCAPAN ULANG TAHUN
+     ============================================================ -->
+<div class="modal fade" id="modalUcapanUltah" tabindex="-1" aria-labelledby="modalUcapanUltahLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg" style="border-radius: 20px; overflow: hidden;">
+            <div class="modal-header border-0 p-3 px-4" style="background: linear-gradient(135deg, #fdf2f8 0%, #fff1f2 100%); border-bottom: 1px solid #fce7f3 !important;">
+                <div class="d-flex align-items-center gap-2">
+                    <span style="font-size: 1.6rem; line-height: 1;">🎂</span>
+                    <div>
+                        <h6 class="modal-title fw-bold mb-0" id="modalUcapanUltahLabel" style="color: #9d174d;">Ucapan Ulang Tahun Hari Ini</h6>
+                        <small class="text-muted" style="font-size: 0.75rem;">Siap disalin atau dikirimkan ke WhatsApp / Grup</small>
+                    </div>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body p-4">
+                <div class="mb-2 d-flex align-items-center justify-content-between">
+                    <label class="form-label small fw-bold text-muted mb-0 text-uppercase">
+                        <i class="bi bi-pencil-square me-1"></i> Format Teks Ucapan
+                    </label>
+                    <button type="button" class="btn btn-link text-decoration-none p-0 text-muted extra-small" onclick="resetUcapanUltah()" style="font-size: 0.75rem;">
+                        <i class="bi bi-arrow-counterclockwise"></i> Reset Teks
+                    </button>
+                </div>
+                <textarea id="textareaUcapanUltah" class="form-control p-3 mb-3" rows="8" style="font-size: 0.9rem; line-height: 1.6; border-radius: 12px; border: 1.5px solid #fce7f3; background: #fffdfd; font-family: inherit; resize: vertical;"><?= htmlspecialchars($default_teks_ucapan) ?></textarea>
+                <div class="alert alert-light border small p-2.5 mb-0 text-muted d-flex align-items-center gap-2" style="border-radius: 10px; font-size: 0.78rem;">
+                    <i class="bi bi-info-circle-fill text-primary fs-6"></i>
+                    <div>Teks sudah diformat otomatis. Anda dapat menyesuaikan isi pesan di atas sebelum menyalin atau mengirimkannya.</div>
+                </div>
+            </div>
+            <div class="modal-footer border-0 p-3 px-4 bg-light d-flex justify-content-between">
+                <button type="button" class="btn btn-secondary rounded-pill px-4 btn-sm fw-bold" data-bs-dismiss="modal">Tutup</button>
+                <div class="d-flex gap-2">
+                    <button type="button" class="btn btn-light border rounded-pill px-3 py-1.5 btn-sm fw-bold shadow-sm btn-copy-ultah-action" onclick="copyUcapanUltah()" style="color: #be185d; border-color: #fbcfe8; background: #fff;">
+                        <i class="bi bi-clipboard-check-fill me-1" style="color: #be185d;"></i> Salin Teks
+                    </button>
+                    <button type="button" class="btn btn-success text-white rounded-pill px-3 py-1.5 btn-sm fw-bold shadow-sm" onclick="sendWhatsAppUcapanUltah()" style="background: #25D366; border: none;">
+                        <i class="bi bi-whatsapp me-1"></i> Kirim ke WhatsApp
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const DEFAULT_TEKS_UCAPAN_ULTAH = <?= json_encode($default_teks_ucapan) ?>;
+
+    function resetUcapanUltah() {
+        const textarea = document.getElementById('textareaUcapanUltah');
+        if (textarea) {
+            textarea.value = DEFAULT_TEKS_UCAPAN_ULTAH;
+        }
+    }
+
+    function openModalUcapanUltah() {
+        const modalEl = document.getElementById('modalUcapanUltah');
+        if (modalEl && typeof bootstrap !== 'undefined') {
+            const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+            modal.show();
+        }
+    }
+
+    function sendWhatsAppUcapanUltah() {
+        const textarea = document.getElementById('textareaUcapanUltah');
+        const text = textarea ? textarea.value : DEFAULT_TEKS_UCAPAN_ULTAH;
+        const url = 'https://api.whatsapp.com/send?text=' + encodeURIComponent(text);
+        window.open(url, '_blank');
+    }
+
+    function copyUcapanUltah() {
+        const textarea = document.getElementById('textareaUcapanUltah');
+        const text = textarea ? textarea.value : DEFAULT_TEKS_UCAPAN_ULTAH;
+
+        function showSuccessFeedback() {
+            if (typeof Swal !== 'undefined') {
+                Swal.fire({
+                    icon: 'success',
+                    title: 'Ucapan Berhasil Disalin!',
+                    text: 'Teks ucapan ulang tahun sudah disalin ke clipboard dan siap dikirim ke WhatsApp / Grup.',
+                    timer: 2000,
+                    showConfirmButton: false,
+                    toast: true,
+                    position: 'top-end'
+                });
+            } else {
+                alert('Teks ucapan berhasil disalin ke clipboard!');
+            }
+
+            const buttons = document.querySelectorAll('.btn-copy-ultah-action');
+            buttons.forEach(btn => {
+                const orig = btn.innerHTML;
+                btn.innerHTML = '<i class="bi bi-check2-circle text-success me-1"></i> <span class="text-success">Tersalin!</span>';
+                setTimeout(() => { btn.innerHTML = orig; }, 2000);
+            });
+        }
+
+        if (navigator.clipboard && window.isSecureContext) {
+            navigator.clipboard.writeText(text).then(showSuccessFeedback).catch(() => {
+                fallbackCopyUltah(text, showSuccessFeedback);
+            });
+        } else {
+            fallbackCopyUltah(text, showSuccessFeedback);
+        }
+    }
+
+    function fallbackCopyUltah(text, callback) {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.left = '-9999px';
+        ta.style.top = '0';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        try {
+            const successful = document.execCommand('copy');
+            if (callback) callback();
+        } catch (e) {
+            console.error('Copy failed', e);
+            alert('Gagal menyalin otomatis. Silakan buka menu Pratinjau dan salin teks secara manual.');
+        }
+        document.body.removeChild(ta);
+    }
+</script>
+<?php endif; ?>
 
 
 <!-- ============================================================

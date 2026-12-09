@@ -21,7 +21,9 @@ require_once BASEPATH . 'core/Config.php';
 require_once BASEPATH . 'core/Loader.php';
 require_once BASEPATH . 'database/DB.php';
 require_once APPPATH . 'controllers/User.php';
+require_once APPPATH . 'controllers/Sarpras.php';
 require_once APPPATH . 'controllers/sarpras/Module.php';
+require_once APPPATH . 'controllers/Sarpras_module.php';
 
 class TestSession
 {
@@ -29,6 +31,7 @@ class TestSession
     public $flash = [];
     public function userdata($key) { return $this->data[$key] ?? null; }
     public function set_userdata($key, $value) { $this->data[$key] = $value; }
+    public function unset_userdata($keys) { foreach ((array) $keys as $key) unset($this->data[$key]); }
     public function set_flashdata($key, $value) { $this->flash[$key] = $value; }
 }
 class TestInput
@@ -238,8 +241,19 @@ try {
     // Request baru memakai adapter baru setelah transaksi gagal dalam strict mode.
     $db->close();$db=DB($params,true);$ci->db=$db;
 
+    $legacy_sarpras=(new ReflectionClass('Sarpras'))->newInstanceWithoutConstructor();
+    try{$legacy_sarpras->module();throw new LogicException('Legacy module route did not redirect');}
+    catch(TestRedirectException $exception){verify($exception->getMessage()==='sarpras/dashboard','Legacy Sarpras URL redirects to dashboard instead of itself');}
+
+    request_as($ci,99999);$ci->input->ajax=false;
+    try{$ci->sarpras_access->require_permission('view');throw new LogicException('Stale session identity accepted');}
+    catch(TestRedirectException $exception){verify($exception->getMessage()==='auth','Stale identity returns to login');}
+    foreach(['user_id','level','username','roles','current_role'] as $key){
+        verify(!array_key_exists($key,$ci->session->data),'Stale session key cleared: '.$key);
+    }
+
     // Halaman menu dan direct controller menggunakan guard yang sama.
-    $module=(new ReflectionClass('Module'))->newInstanceWithoutConstructor();
+    $module=(new ReflectionClass('Sarpras_module'))->newInstanceWithoutConstructor();
     foreach(['load','input','output','sarpras_access'] as $property){$module->$property =& $ci->$property;}
     request_as($ci,4);
     foreach($ci->config->item('menu','sarpras') as $section=>$item){
@@ -304,8 +318,8 @@ try {
     $sidebarSource=file_get_contents(APPPATH.'views/head.php');
     verify(strpos($sidebarSource,"view('sarpras/partials/sidebar'")!==false,'Active dynamic sidebar includes guarded Sarpras menu');
     include APPPATH.'config/routes.php';
-    foreach($ci->config->item('menu','sarpras') as $section=>$item){verify($route[$item['url']]==='sarpras/module/index/'.$section,'Every menu URL resolves to guarded controller');}
-    verify($route['sarpras']==='sarpras/module/index/dashboard','Short root URL resolves');
+    foreach($ci->config->item('menu','sarpras') as $section=>$item){verify($route[$item['url']]==='sarpras_module/index/'.$section,'Every menu URL resolves to guarded controller');}
+    verify($route['sarpras']==='sarpras_module/index/dashboard','Short root URL resolves');
     execute($db,'RENAME TABLE tbl_role_akses TO tbl_role_akses_hidden');
     $db->db_debug=true;
     request_as($ci,4);$ci->load->views=[];$module->index('area');

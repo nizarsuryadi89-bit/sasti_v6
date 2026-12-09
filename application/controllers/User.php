@@ -106,10 +106,17 @@ class User extends CI_Controller
         $data['guru'] = $this->Guru_model->get_all_guru()->result();
         $data['top_guru'] = $this->User_model->get_top_active_guru(5);
         $data['hak_akses_list'] = $this->db->order_by('hak_id', 'ASC')->get('tbl_hakakases')->result();
-        $this->load->library('Sarpras_access');
-        $data['sarpras_role_options'] = $this->sarpras_access->role_options();
-        $data['sarpras_form_token'] = $this->sarpras_access->can('manage_roles')
-            ? $this->sarpras_access->form_token() : '';
+        
+        $has_sarpras = is_file(APPPATH . 'libraries/Sarpras_access.php') && is_file(APPPATH . 'config/sarpras.php');
+        if ($has_sarpras) {
+            $this->load->library('Sarpras_access');
+            $data['sarpras_role_options'] = $this->sarpras_access->role_options();
+            $data['sarpras_form_token'] = $this->sarpras_access->can('manage_roles')
+                ? $this->sarpras_access->form_token() : '';
+        } else {
+            $data['sarpras_role_options'] = [];
+            $data['sarpras_form_token'] = '';
+        }
 
         $this->load->view('head');
         $this->load->view('list_pengguna_guru', $data);
@@ -119,19 +126,25 @@ class User extends CI_Controller
     // Update akun guru (level, aktif/non-aktif, reset password opsional)
     public function update_guru()
     {
-        $this->load->library('Sarpras_access');
-        if (!$this->sarpras_access->require_role_form()) {
-            return;
-        }
-        $username = $this->input->post('username');
-        try {
-            $roles_post = $this->sarpras_access->validate_roles($this->input->post('roles'));
-        } catch (InvalidArgumentException $exception) {
-            show_error($exception->getMessage(), 400);
-            return;
-        } catch (RuntimeException $exception) {
-            show_error($exception->getMessage(), 503);
-            return;
+        $has_sarpras = is_file(APPPATH . 'libraries/Sarpras_access.php') && is_file(APPPATH . 'config/sarpras.php');
+        if ($has_sarpras) {
+            $this->load->library('Sarpras_access');
+            if (!$this->sarpras_access->require_role_form()) {
+                return;
+            }
+            $username = $this->input->post('username');
+            try {
+                $roles_post = $this->sarpras_access->validate_roles($this->input->post('roles'));
+            } catch (InvalidArgumentException $exception) {
+                show_error($exception->getMessage(), 400);
+                return;
+            } catch (RuntimeException $exception) {
+                show_error($exception->getMessage(), 503);
+                return;
+            }
+        } else {
+            $username = $this->input->post('username');
+            $roles_post = (array) $this->input->post('roles');
         }
         
         // Determine the highest level for backward compatibility
@@ -158,17 +171,29 @@ class User extends CI_Controller
             show_error('Transaksi akun belum tersedia.', 503);
             return;
         }
-        try {
-            $target = $this->User_model->lock_user_by_username($username);
-        } catch (RuntimeException $exception) {
-            $this->db->trans_rollback();
-            show_error('Akun belum dapat diperbarui.', 503);
-            return;
+
+        if (method_exists($this->User_model, 'lock_user_by_username')) {
+            try {
+                $target = $this->User_model->lock_user_by_username($username);
+            } catch (Exception $exception) {
+                $this->db->trans_rollback();
+                show_error('Akun belum dapat diperbarui.', 503);
+                return;
+            }
+        } else {
+            $target = $this->User_model->get_user_by_username($username);
         }
+
         if (!$target) {
             $this->db->trans_rollback();
             show_error('Akun tidak ditemukan.', 404);
             return;
+        }
+        // Pastikan jika ada guru_umum, posisikan di indeks paling awal
+        if (in_array('guru_umum', $roles_post) || in_array('guru', $roles_post)) {
+            $roles_post = array_diff($roles_post, ['guru_umum', 'guru']);
+            array_unshift($roles_post, 'guru_umum');
+            $roles_post = array_values(array_unique($roles_post));
         }
         $before_roles = $this->User_model->get_user_roles($username);
         $this->User_model->update_user_guru($username, $data);
@@ -226,25 +251,36 @@ class User extends CI_Controller
     // Tambah Guru Baru & Akunnya
     public function simpan_guru()
     {
-        $this->load->library('Sarpras_access');
-        if (!$this->sarpras_access->require_role_form()) {
-            return;
+        $has_sarpras = is_file(APPPATH . 'libraries/Sarpras_access.php') && is_file(APPPATH . 'config/sarpras.php');
+        if ($has_sarpras) {
+            $this->load->library('Sarpras_access');
+            if (!$this->sarpras_access->require_role_form()) {
+                return;
+            }
+            try {
+                $roles_post = $this->sarpras_access->validate_roles($this->input->post('roles'));
+            } catch (InvalidArgumentException $exception) {
+                show_error($exception->getMessage(), 400);
+                return;
+            } catch (RuntimeException $exception) {
+                show_error($exception->getMessage(), 503);
+                return;
+            }
+        } else {
+            $roles_post = (array) $this->input->post('roles');
+        }
+
+        // Pastikan peran guru_umum selalu berada di urutan pertama untuk guru baru
+        if (in_array('guru_umum', $roles_post) || in_array('guru', $roles_post)) {
+            $roles_post = array_diff($roles_post, ['guru_umum', 'guru']);
+            array_unshift($roles_post, 'guru_umum');
+            $roles_post = array_values(array_unique($roles_post));
         }
 
         $nip = trim($this->input->post('nip'));
         $nama = trim($this->input->post('nama'));
         $mapel = trim($this->input->post('mapel'));
         $password = trim($this->input->post('password'));
-        
-        try {
-            $roles_post = $this->sarpras_access->validate_roles($this->input->post('roles'));
-        } catch (InvalidArgumentException $exception) {
-            show_error($exception->getMessage(), 400);
-            return;
-        } catch (RuntimeException $exception) {
-            show_error($exception->getMessage(), 503);
-            return;
-        }
 
         if (empty($nip) || empty($nama) || empty($password)) {
             $this->session->set_flashdata('error', 'NIP, Nama, and Password wajib diisi');
@@ -317,6 +353,9 @@ class User extends CI_Controller
 
     private function _log_sarpras_roles($username, $before, $after)
     {
+        if (!isset($this->sarpras_access)) {
+            return;
+        }
         $keys = array_keys($this->sarpras_access->role_options());
         $before = array_values(array_intersect($before, $keys));
         $after = array_values(array_intersect($after, $keys));

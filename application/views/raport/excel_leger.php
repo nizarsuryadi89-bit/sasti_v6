@@ -57,6 +57,9 @@
             <td style="border: none;"><?= htmlspecialchars($rombel->nip_walikelas ?? '-') ?></td>
         </tr>
     </table>
+    <?php if (!empty($leger['semester_sebelumnya_label'])): ?>
+        <p style="font-size: 9pt;">Nilai semester sebelumnya (<?= htmlspecialchars($leger['semester_sebelumnya_label']) ?>) adalah referensi saja dan tidak masuk perhitungan PSAS/PSAT.</p>
+    <?php endif; ?>
 
     <table>
         <thead>
@@ -89,9 +92,13 @@
 
                     <?php foreach ($leger['jadwal'] as $j): 
                         $val = $s['nilai_per_mapel'][$j->id]['na'] ?? 0;
+                        $nilai_sebelumnya = $s['nilai_sebelumnya_per_mapel'][$j->id] ?? null;
                     ?>
                         <td class="text-center <?= $val >= 75 ? 'fw-bold' : '' ?>">
                             <?= $val > 0 ? $val : '-' ?>
+                            <?php if ($nilai_sebelumnya !== null && $nilai_sebelumnya !== ''): ?>
+                                <br><span style="font-size: 8pt; color: #0f766e;">Lalu: <?= htmlspecialchars((string) $nilai_sebelumnya) ?></span>
+                            <?php endif; ?>
                         </td>
                     <?php endforeach; ?>
 

@@ -9,6 +9,18 @@ foreach ($jadwal as $j) {
         $jadwal_grid[$j->rombel_id][$j->hari] = [];
     }
     $jadwal_grid[$j->rombel_id][$j->hari][] = $j;
+
+    // Support pertemuan kedua (hari_2) jika ada
+    if (!empty($j->hari_2) && !empty($j->jam_mulai_2) && !empty($j->jam_selesai_2)) {
+        if (!isset($jadwal_grid[$j->rombel_id][$j->hari_2])) {
+            $jadwal_grid[$j->rombel_id][$j->hari_2] = [];
+        }
+        $j2 = clone $j;
+        $j2->hari = $j->hari_2;
+        $j2->jam_mulai = $j->jam_mulai_2;
+        $j2->jam_selesai = $j->jam_selesai_2;
+        $jadwal_grid[$j->rombel_id][$j->hari_2][] = $j2;
+    }
 }
 
 // Sort each day's schedules by jam_mulai
@@ -45,19 +57,10 @@ foreach ($unique_mapel as $mid => $mname) {
     $c_idx++;
 }
 
-$time_slots = [
-    1 => ['start' => '06.30', 'end' => '07.15', 'j_start' => '06.30', 'j_end' => '07.10'],
-    2 => ['start' => '07.15', 'end' => '08.00', 'j_start' => '07.10', 'j_end' => '07.50'],
-    3 => ['start' => '08.00', 'end' => '08.45', 'j_start' => '07.50', 'j_end' => '08.30'],
-    4 => ['start' => '08.45', 'end' => '09.30', 'j_start' => '08.30', 'j_end' => '09.10'],
-    5 => ['start' => '09.45', 'end' => '10.30', 'j_start' => '09.25', 'j_end' => '10.05'],
-    6 => ['start' => '10.30', 'end' => '11.15', 'j_start' => '10.05', 'j_end' => '10.45'],
-    7 => ['start' => '12.00', 'end' => '12.45', 'j_start' => '11.00', 'j_end' => '11.40'],
-    8 => ['start' => '12.45', 'end' => '13.30', 'j_start' => '13.00', 'j_end' => '13.40'],
-    9 => ['start' => '13.30', 'end' => '14.15', 'j_start' => '13.40', 'j_end' => '14.20'],
-    10=> ['start' => '14.15', 'end' => '15.00', 'j_start' => '14.20', 'j_end' => '15.00'],
-];
+$waktu_cfg = $this->Jadwal_model->get_waktu_pembelajaran();
+$time_slots = $waktu_cfg['slots'];
 $hari_list = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat'];
+$is_guru_view = in_array($level, ['guru', 'guru_umum']);
 
 // Get the active academic year
 $tahun_aktif = $this->db->get_where('tbl_tahunajaran', ['status' => 'aktif'])->row();
@@ -511,9 +514,6 @@ foreach ($jadwal as $j) {
     <a href="<?= base_url('akademik/semua_kuis') ?>" class="btn-utility text-decoration-none">
         <i class="bi bi-lightning-charge-fill text-warning"></i> Bank Kuis
     </a>
-    <a href="<?= base_url('raport') ?>" class="btn-utility text-decoration-none border-primary text-primary fw-bold shadow-sm">
-        <i class="bi bi-file-earmark-bar-graph-fill text-primary"></i> Raport PSAS & PSAT
-    </a>
     <?php
     $header_actions = ob_get_clean();
 
@@ -524,6 +524,7 @@ foreach ($jadwal as $j) {
     ]);
     ?>
     
+    <?php if (!$is_guru_view): ?>
     <!-- Mini KPI Section (Prioritas Utama) -->
     <?php if (isset($user_stats)): ?>
         <div class="row g-3 mb-4">
@@ -599,13 +600,14 @@ foreach ($jadwal as $j) {
                 </div>
             </div>
         </div>
+    <?php endif; ?>
 
-        <div class="row align-items-stretch mb-4">
+        <div class="row align-items-stretch mb-3">
             <!-- Kolom Kiri: Laporan SSP & Kuis Reguler -->
-            <div class="col-lg-12 d-flex flex-column mb-3">
+            <div class="col-lg-12 d-flex flex-column">
                 <!-- SSP Summary Trigger Button -->
-                <?php if ($level == 'guru' && !empty($ssp_summary)): ?>
-                    <div class="p-card shadow-sm border-0 d-flex align-items-center justify-content-between mb-4 p-2 p-md-3" style="border-left: 4px solid var(--p-success); background: #f8fafc;">
+                <?php if ($is_guru_view && !empty($ssp_summary)): ?>
+                    <div class="p-card shadow-sm border-0 d-flex align-items-center justify-content-between <?= !empty($active_regular_quizzes) ? 'mb-3' : 'mb-0' ?> p-2 p-md-3" style="border-left: 4px solid var(--p-success); background: #f8fafc;">
                         <div class="me-2">
                             <h6 class="fw-bold text-dark mb-0" style="font-size: 0.9rem;"><i class="bi bi-shield-check text-success me-1"></i> <span class="d-none d-md-inline">Laporan Syarat Standar Penilaian (SSP)</span><span class="d-inline d-md-none">Laporan SSP</span></h6>
                             <p class="text-muted mb-0 d-none d-md-block" style="font-size: 0.75rem; margin-top: 2px;">Klik tombol di samping untuk melihat detail laporan pencapaian nilai siswa sesuai standar SMAN 4.</p>
@@ -716,11 +718,13 @@ foreach ($jadwal as $j) {
                                                     <?php endif; ?>
                                                 </td>
                                                 <td class="text-center">
-                                                    <div
-                                                        class="badge bg-primary bg-opacity-10 text-primary px-3 py-2 rounded-pill">
+                                                    <button type="button"
+                                                        class="btn btn-sm bg-primary bg-opacity-10 text-primary px-3 py-2 rounded-pill fw-bold border-0 btn-lihat-siswa-kuis"
+                                                        data-kuis-id="<?= (int) $rq->id ?>"
+                                                        title="Klik untuk melihat daftar siswa yang sedang ujian">
                                                         <i class="bi bi-person-workspace me-1"></i>
-                                                        <?= $rq->total_peserta_aktif ?> Siswa
-                                                    </div>
+                                                        <?= (int) $rq->total_peserta_aktif ?> Siswa
+                                                    </button>
                                                 </td>
                                                 <td class="text-end pe-4">
                                                     <a href="<?= base_url('akademik/lihat_hasil_kuis/' . $rq->id) ?>"
@@ -742,7 +746,7 @@ foreach ($jadwal as $j) {
 
 
         <!-- Quick Actions Grid -->
-        <?php if ($level != 'guru'): ?>
+        <?php if (!$is_guru_view): ?>
             <div class="row g-3 mb-3">
                 <div class="col-6 col-md-3">
                     <a href="<?= base_url('akademik/mapel') ?>" class="p-card mini-stat-card text-decoration-none w-100">
@@ -801,13 +805,13 @@ foreach ($jadwal as $j) {
                             <h5 class="fw-bold mb-1 text-dark"><i class="bi bi-calendar3 text-primary me-2"></i>Jadwal
                                 Pelajaran</h5>
                             <p class="text-muted small mb-0">
-                                <?= $level == 'guru' ? 'Daftar mata pelajaran yang Anda ampu' : 'Seluruh jadwal pelajaran aktif' ?>
+                                <?= $is_guru_view ? 'Daftar mata pelajaran & kelas yang Anda ampu' : 'Seluruh jadwal pelajaran aktif' ?>
                                 <?php if (!empty($selected_kelas)): ?>
                                     <span class="fw-bold text-primary">- difilter menurut kelas</span>
                                 <?php endif; ?>
                             </p>
                         </div>
-                        <div class="flex-column flex-sm-row align-items-stretch align-items-sm-center gap-2 <?= $level == 'guru' ? 'd-none d-md-flex' : 'd-flex' ?>">
+                        <div class="d-flex flex-column flex-sm-row align-items-stretch align-items-sm-center gap-2">
                             <form method="get" action="<?= base_url('akademik') ?>"
                                 class="d-flex align-items-center gap-2 w-100 m-0">
                                 <div class="input-group input-group-sm shadow-sm w-100" style="border-radius: 50px; overflow: hidden; border: 1px solid #e2e8f0;">
@@ -829,124 +833,342 @@ foreach ($jadwal as $j) {
                                     <?php endif; ?>
                                 </div>
                             </form>
+                            <a href="<?= base_url('akademik/semua_kuis') ?>"
+                                class="btn btn-sm btn-danger rounded-pill px-3 fw-bold text-nowrap mt-2 mt-sm-0">
+                                <i class="bi bi-lightning-fill me-1"></i> Semua Kuis
+                            </a>
+                            <a href="<?= base_url('akademik/jadwal_guru') ?>"
+                                class="btn btn-sm btn-outline-primary rounded-pill px-3 fw-bold text-nowrap mt-2 mt-sm-0">
+                                <i class="bi bi-calendar-week me-1"></i> Rekap Jadwal Guru
+                            </a>
                             <?php if ($level == 'administrator'): ?>
                                 <a href="<?= base_url('akademik/jadwal') ?>"
-                                    class="btn btn-sm btn-outline-primary rounded-pill px-3 fw-bold text-nowrap mt-2 mt-sm-0">
+                                    class="btn btn-sm btn-outline-secondary rounded-pill px-3 fw-bold text-nowrap mt-2 mt-sm-0">
                                     Kelola Jadwal
                                 </a>
                             <?php endif; ?>
                         </div>
                     </div>
                     
-                    <!-- FLAT LIST FOR GURU ON MOBILE -->
-                    <?php if ($level == 'guru'): ?>
-                        <div class="d-block d-md-none p-3 pt-0">
-                            <?php if (!empty($jadwal)): ?>
-                                <div class="d-flex flex-column gap-3">
-                                    <?php foreach ($jadwal as $j): ?>
-                                        <?php 
-                                        $absen_prog = min(100, round(($j->jml_absen / 21) * 100)); 
-                                        $is_ppp = stripos($j->nama_mapel, 'Pembiasaan') !== false || stripos($j->nama_mapel, 'PPP') !== false;
-                                        ?>
-                                        <div class="shadow-sm border-0 bg-white" style="border-radius: 16px; border: 1px solid #f1f5f9;">
-                                            <div class="p-3">
-                                                <div class="d-flex justify-content-between align-items-start mb-2">
-                                                    <div class="d-flex gap-3 align-items-center">
-                                                        <div class="bg-info bg-opacity-10 text-info rounded-3 d-flex align-items-center justify-content-center fw-bold" style="width: 40px; height: 40px; font-size: 1rem;">
-                                                            <i class="bi bi-journal-text"></i>
-                                                        </div>
-                                                        <div>
-                                                            <h6 class="fw-bold text-dark mb-0"><?= $j->nama_mapel ?></h6>
-                                                            <small class="text-muted"><i class="bi bi-hash"></i> <?= $j->kode_mapel ?> &bull; <strong class="text-primary"><?= $j->rombel_nama ?></strong></small>
-                                                        </div>
-                                                    </div>
-                                                </div>
-                                                
-                                                <?php if ($is_ppp): ?>
-                                                    <div class="p-2 bg-light rounded text-center text-muted small fst-italic mb-3">
-                                                        Mata pelajaran khusus pembiasaan
-                                                    </div>
-                                                <?php else: ?>
-                                                    <div class="bg-light p-2 rounded mb-3">
-                                                        <div class="d-flex justify-content-between mb-1">
-                                                            <small class="extra-small fw-bold text-muted text-uppercase">Absensi: <?= $j->jml_absen ?>/21</small>
-                                                            <small class="extra-small fw-bold <?= $absen_prog >= 80 ? 'text-success' : 'text-primary' ?>"><?= $absen_prog ?>%</small>
-                                                        </div>
-                                                        <div class="progress-compact mb-2">
-                                                            <div class="progress-bar <?= $absen_prog >= 80 ? 'bg-success' : 'bg-primary' ?>" style="width: <?= $absen_prog ?>%"></div>
-                                                        </div>
-                                                        <div class="d-flex justify-content-between align-items-center mt-2">
-                                                            <small class="extra-small fw-bold text-dark">Status Nilai:</small>
-                                                            <span class="badge <?= $j->has_nilai > 0 ? 'bg-success' : 'bg-warning' ?> rounded-pill" style="font-size: 0.6rem;">
-                                                                <?= $j->has_nilai > 0 ? 'LENGKAP' : 'BELUM TERISI' ?>
-                                                            </span>
-                                                        </div>
-                                                    </div>
-                                                <?php endif; ?>
+                    <!-- RESPONSIVE CARD VIEW FOR GURU (HP, TAB, CHROMEBOOK, LAPTOP) -->
+                    <?php if ($is_guru_view): ?>
+                        <?php
+                        // Gabungkan jadwal mapel yang sama pada kelas yang sama agar kartu ringkas
+                        $guru_cards = [];
+                        foreach ($jadwal as $j) {
+                            $is_special = stripos($j->nama_mapel, 'Pembiasaan') !== false || stripos($j->nama_mapel, 'PPP') !== false || stripos($j->nama_mapel, 'Keputrian') !== false;
+                            $key = $is_special ? ($j->rombel_id . '_' . $j->mapel_id . '_' . $j->hari) : ($j->rombel_id . '_' . $j->mapel_id);
+                            $sesi_label = !empty($j->hari) ? ($j->hari . (!empty($j->jam_mulai) ? ' ' . substr($j->jam_mulai, 0, 5) . '–' . substr($j->jam_selesai, 0, 5) : '')) : '';
+                            if (!isset($guru_cards[$key])) {
+                                $clone = clone $j;
+                                $clone->sesi_labels = $sesi_label ? [$sesi_label] : [];
+                                if (!empty($j->hari_2)) {
+                                    $clone->sesi_labels[] = $j->hari_2 . (!empty($j->jam_mulai_2) ? ' ' . substr($j->jam_mulai_2, 0, 5) . '–' . substr($j->jam_selesai_2, 0, 5) : '');
+                                }
+                                $guru_cards[$key] = $clone;
+                            } else {
+                                if ($sesi_label && !in_array($sesi_label, $guru_cards[$key]->sesi_labels)) {
+                                    $guru_cards[$key]->sesi_labels[] = $sesi_label;
+                                }
+                                if ($j->has_nilai > 0 && $guru_cards[$key]->has_nilai == 0) {
+                                    $guru_cards[$key]->id = $j->id;
+                                    $guru_cards[$key]->has_nilai = $j->has_nilai;
+                                } elseif ($j->has_nilai > 0) {
+                                    $guru_cards[$key]->has_nilai = max($guru_cards[$key]->has_nilai, $j->has_nilai);
+                                }
+                                $guru_cards[$key]->jml_absen = max($guru_cards[$key]->jml_absen, $j->jml_absen);
+                            }
+                        }
 
-                                                <div class="d-flex flex-wrap gap-2 justify-content-center">
-                                                    <?php if ($is_ppp): ?>
-                                                        <?php 
-                                                            $hari_ini_num = date('N'); 
-                                                            $is_hari_aktif = ($hari_ini_num <= 5); 
-                                                            $days_map = [1=>'Senin', 2=>'Selasa', 3=>'Rabu', 4=>'Kamis', 5=>'Jumat', 6=>'Sabtu', 7=>'Minggu'];
-                                                            if (!empty($j->hari) && $j->hari != $days_map[$hari_ini_num]) {
-                                                                $is_hari_aktif = false;
-                                                            }
-                                                        ?>
-                                                        <a href="<?= $is_hari_aktif ? base_url('absensi_ppp/kelola/' . $j->id) : 'javascript:void(0);' ?>" 
-                                                           class="btn btn-sm btn-outline-primary rounded-pill fw-bold w-100 <?= !$is_hari_aktif ? 'disabled text-muted border-secondary' : '' ?>">
-                                                            <i class="bi bi-clipboard2-check me-1"></i> Rekap Absen PPP
-                                                        </a>
-                                                    <?php else: ?>
-                                                        <a href="<?= base_url('akademik/proses_absen/' . $j->id) ?>" class="btn-action-sm bg-primary text-white" title="Input Absensi">
-                                                            <i class="bi bi-qr-code-scan"></i>
-                                                        </a>
-                                                        <a href="<?= base_url('akademik/rekap_nilai/' . $j->id) ?>" class="btn-action-sm bg-warning text-white" title="Penilaian">
-                                                            <i class="bi bi-star-fill"></i>
-                                                        </a>
-                                                        <a href="<?= base_url('akademik/materi/' . $j->id) ?>" class="btn-action-sm bg-info text-white" title="Materi">
-                                                            <i class="bi bi-journal-bookmark"></i>
-                                                        </a>
-                                                        <a href="<?= base_url('akademik/kuis/' . $j->id) ?>" class="btn-action-sm bg-danger text-white" title="Kuis">
-                                                            <i class="bi bi-lightning-fill"></i>
-                                                        </a>
-                                                        <a href="<?= base_url('akademik/kelompok/' . $j->id) ?>" class="btn-action-sm text-white position-relative" style="background-color: #6366f1;" title="Kelompok Heterogen">
-                                                            <i class="bi bi-people-fill"></i>
-                                                        
-                                                        </a>
-                                                        <a href="<?= base_url('akademik/rekap_absen/' . $j->id) ?>" class="btn-action-sm bg-success text-white" title="Rekap Absensi">
-                                                            <i class="bi bi-clipboard2-check"></i>
-                                                        </a>
-                                                        <a href="<?= base_url('akademik/portofolio_pembelajaran/' . $j->id) ?>" class="btn-action-sm bg-dark text-white" title="Portofolio">
-                                                            <i class="bi bi-briefcase"></i>
-                                                        </a>
-                                                        <a href="<?= base_url('akademik/detail_jadwal/' . $j->id) ?>" class="btn-action-sm bg-secondary text-white" title="Detail Kelas">
-                                                            <i class="bi bi-search"></i>
-                                                        </a>
-                                                    <?php endif; ?>
+                        $day_order = ['Senin' => 1, 'Selasa' => 2, 'Rabu' => 3, 'Kamis' => 4, 'Jumat' => 5, 'Sabtu' => 6, 'Minggu' => 7];
+                        usort($guru_cards, function ($a, $b) use ($day_order) {
+                            $cmp_kelas = strnatcasecmp((string) ($a->rombel_nama ?? ''), (string) ($b->rombel_nama ?? ''));
+                            if ($cmp_kelas !== 0) {
+                                return $cmp_kelas;
+                            }
+                            $cmp_mapel = strnatcasecmp((string) ($a->nama_mapel ?? ''), (string) ($b->nama_mapel ?? ''));
+                            if ($cmp_mapel !== 0) {
+                                return $cmp_mapel;
+                            }
+                            $da = $day_order[$a->hari ?? ''] ?? 99;
+                            $db = $day_order[$b->hari ?? ''] ?? 99;
+                            return $da <=> $db;
+                        });
+                        ?>
+                        <div class="p-3 p-md-4 pt-3">
+                            <div class="d-flex flex-column flex-md-row justify-content-between align-items-stretch align-items-md-center gap-2 mb-3">
+                                <ul class="nav nav-pills gap-2 no-print" id="guruViewTab" role="tablist">
+                                    <li class="nav-item" role="presentation">
+                                        <button class="nav-link active rounded-pill fw-bold px-3 py-2" id="guru-cards-tab" data-bs-toggle="pill" data-bs-target="#guru-view-cards" type="button" role="tab">
+                                            <i class="bi bi-grid-fill me-1"></i> Kartu Kelas Saya
+                                        </button>
+                                    </li>
+                                    <li class="nav-item" role="presentation">
+                                        <button class="nav-link rounded-pill fw-bold px-3 py-2" id="guru-grid-tab" data-bs-toggle="pill" data-bs-target="#guru-view-grid" type="button" role="tab">
+                                            <i class="bi bi-calendar3 me-1"></i> Jadwal Mingguan
+                                        </button>
+                                    </li>
+                                </ul>
+                                <div class="input-group input-group-sm shadow-sm" style="max-width: 300px; border-radius: 50px; overflow: hidden; border: 1px solid #e2e8f0;">
+                                    <span class="input-group-text bg-white border-0 text-muted ps-3"><i class="bi bi-search"></i></span>
+                                    <input type="text" id="searchGuruJadwal" class="form-control border-0 bg-white" placeholder="Cari mapel, kelas, atau hari..." style="box-shadow: none;">
+                                </div>
+                            </div>
+
+                            <div class="tab-content">
+                                <!-- Tab 1: Kartu Kelas & Mapel (Mobile/Tab/Chromebook/Laptop Friendly) -->
+                                <div class="tab-pane fade show active" id="guru-view-cards" role="tabpanel">
+                                    <?php if (!empty($guru_cards)): ?>
+                                        <div class="row row-cols-1 row-cols-md-2 row-cols-xl-3 g-3" id="guruCardsContainer">
+                                            <?php foreach ($guru_cards as $j): ?>
+                                                <?php
+                                                $absen_prog = min(100, round(($j->jml_absen / 21) * 100));
+                                                $is_ppp = stripos($j->nama_mapel, 'Pembiasaan') !== false || stripos($j->nama_mapel, 'PPP') !== false;
+                                                $search_str = strtolower($j->nama_mapel . ' ' . $j->rombel_nama . ' ' . implode(' ', $j->sesi_labels));
+                                                ?>
+                                                <div class="col guru-jadwal-card" data-search="<?= htmlspecialchars($search_str) ?>">
+                                                    <div class="card h-100 border-0 shadow-sm rounded-4 overflow-hidden" style="border: 1px solid #e2e8f0 !important;">
+                                                        <div class="px-3 py-2" style="background: linear-gradient(135deg, #eff6ff 0%, #e0f2fe 100%); border-bottom: 1px solid #bae6fd; color: #0f172a;">
+                                                            <div class="d-flex justify-content-between align-items-center gap-2">
+                                                                <div class="d-flex align-items-center gap-2 overflow-hidden">
+                                                                    <span class="rounded-3 d-inline-flex align-items-center justify-content-center flex-shrink-0" style="width: 38px; height: 38px; background: rgba(14, 165, 233, 0.14);">
+                                                                        <i class="bi bi-door-open-fill fs-5 text-primary"></i>
+                                                                    </span>
+                                                                    <div class="overflow-hidden">
+                                                                        <div class="fw-bold text-dark text-truncate" style="font-size: 1.25rem; line-height: 1.15; letter-spacing: -0.3px;">
+                                                                            <?= htmlspecialchars($j->rombel_nama) ?>
+                                                                        </div>
+                                                                        <div class="fw-semibold text-primary text-truncate" style="font-size: 0.85rem; line-height: 1.2;" title="<?= htmlspecialchars($j->nama_mapel) ?>">
+                                                                            <?= htmlspecialchars($j->nama_mapel) ?>
+                                                                        </div>
+                                                                    </div>
+                                                                </div>
+                                                                <?php if (!$is_ppp): ?>
+                                                                    <span class="badge <?= $j->has_nilai > 0 ? 'bg-success' : 'bg-warning text-dark' ?> rounded-pill px-2.5 py-1 fw-bold shadow-sm flex-shrink-0" style="font-size: 0.7rem;">
+                                                                        <?= $j->has_nilai > 0 ? 'Nilai Terisi' : 'Belum Nilai' ?>
+                                                                    </span>
+                                                                <?php else: ?>
+                                                                    <span class="badge bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25 rounded-pill px-2.5 py-1 fw-bold flex-shrink-0" style="font-size: 0.7rem;">PPP</span>
+                                                                <?php endif; ?>
+                                                            </div>
+                                                            <?php if (!empty($j->sesi_labels)): ?>
+                                                                <div class="d-flex flex-wrap gap-1 mt-2">
+                                                                    <?php foreach ($j->sesi_labels as $sl): ?>
+                                                                        <span class="badge bg-white bg-opacity-75 text-dark border border-primary border-opacity-10 fw-medium" style="font-size: 0.68rem;">
+                                                                            <i class="bi bi-clock text-primary me-1"></i><?= htmlspecialchars($sl) ?>
+                                                                        </span>
+                                                                    <?php endforeach; ?>
+                                                                </div>
+                                                            <?php endif; ?>
+                                                        </div>
+                                                        <div class="card-body p-3 d-flex flex-column">
+                                                            <?php
+                                                            $wali_nama = !empty($j->wali_nama) ? $j->wali_nama : 'Belum Diatur';
+                                                            $wali_foto = (!empty($j->wali_foto) && file_exists('./assets/foto_guru/' . $j->wali_foto))
+                                                                ? base_url('assets/foto_guru/' . $j->wali_foto)
+                                                                : base_url('assets/foto_siswa/Default.jpg');
+                                                            $bk_nama = !empty($j->bk_nama) ? $j->bk_nama : 'Belum Diatur';
+                                                            $bk_foto = (!empty($j->bk_foto) && file_exists('./assets/foto_guru/' . $j->bk_foto))
+                                                                ? base_url('assets/foto_guru/' . $j->bk_foto)
+                                                                : base_url('assets/foto_siswa/Default.jpg');
+                                                            ?>
+                                                            <div class="row g-2 mb-2">
+                                                                <div class="col-6 d-flex align-items-center gap-2 overflow-hidden">
+                                                                    <img src="<?= $wali_foto ?>" alt="Wali Kelas" class="rounded-circle object-fit-cover flex-shrink-0" width="28" height="28" style="border: 1.5px solid #cbd5e1;">
+                                                                    <div class="overflow-hidden">
+                                                                        <div class="text-muted" style="font-size: 0.65rem; line-height: 1.1;">Wali Kelas</div>
+                                                                        <div class="fw-semibold text-dark text-truncate" style="font-size: 0.75rem;" title="<?= htmlspecialchars($wali_nama) ?>"><?= htmlspecialchars($wali_nama) ?></div>
+                                                                    </div>
+                                                                </div>
+                                                                <div class="col-6 d-flex align-items-center gap-2 overflow-hidden">
+                                                                    <img src="<?= $bk_foto ?>" alt="Guru BK" class="rounded-circle object-fit-cover flex-shrink-0" width="28" height="28" style="border: 1.5px solid #cbd5e1;">
+                                                                    <div class="overflow-hidden">
+                                                                        <div class="text-muted" style="font-size: 0.65rem; line-height: 1.1;">Guru BK</div>
+                                                                        <div class="fw-semibold text-dark text-truncate" style="font-size: 0.75rem;" title="<?= htmlspecialchars($bk_nama) ?>"><?= htmlspecialchars($bk_nama) ?></div>
+                                                                    </div>
+                                                                </div>
+                                                            </div>
+
+                                                            <?php if ($is_ppp): ?>
+                                                                <div class="p-2 bg-light rounded-3 text-center text-muted small fst-italic mb-3 mt-auto">
+                                                                    Kegiatan Pembiasaan Positif Pagi (PPP)
+                                                                </div>
+                                                                <?php
+                                                                $hari_ini_num = date('N');
+                                                                $is_hari_aktif = ($hari_ini_num <= 5);
+                                                                $days_map = [1=>'Senin', 2=>'Selasa', 3=>'Rabu', 4=>'Kamis', 5=>'Jumat', 6=>'Sabtu', 7=>'Minggu'];
+                                                                if (!empty($j->hari) && $j->hari != $days_map[$hari_ini_num]) {
+                                                                    $is_hari_aktif = false;
+                                                                }
+                                                                ?>
+                                                                <a href="<?= $is_hari_aktif ? base_url('absensi_ppp/kelola/' . $j->id) : 'javascript:void(0);' ?>"
+                                                                   class="btn btn-primary rounded-pill fw-bold w-100 py-2 <?= !$is_hari_aktif ? 'disabled opacity-50' : '' ?>">
+                                                                    <i class="bi bi-clipboard2-check me-1"></i> Rekap Absen PPP
+                                                                </a>
+                                                            <?php else: ?>
+                                                                <div class="bg-light p-2 rounded-3 mb-3">
+                                                                    <div class="d-flex justify-content-between mb-1">
+                                                                        <small class="fw-bold text-muted" style="font-size: 0.7rem;">Absensi: <?= (int)$j->jml_absen ?>/21</small>
+                                                                        <small class="fw-bold <?= $absen_prog >= 80 ? 'text-success' : 'text-primary' ?>" style="font-size: 0.7rem;"><?= $absen_prog ?>%</small>
+                                                                    </div>
+                                                                    <div class="progress-compact">
+                                                                        <div class="progress-bar <?= $absen_prog >= 80 ? 'bg-success' : 'bg-primary' ?>" style="width: <?= $absen_prog ?>%"></div>
+                                                                    </div>
+                                                                </div>
+
+                                                                <div class="row g-2 mt-auto">
+                                                                    <div class="col-6">
+                                                                        <a href="<?= base_url('akademik/proses_absen/' . $j->id) ?>" class="btn btn-primary btn-sm w-100 rounded-3 fw-semibold py-2 d-flex align-items-center justify-content-center gap-1">
+                                                                            <i class="bi bi-qr-code-scan"></i> <span>Absen</span>
+                                                                        </a>
+                                                                    </div>
+                                                                    <div class="col-6">
+                                                                        <a href="<?= base_url('akademik/rekap_nilai/' . $j->id) ?>" class="btn btn-warning text-dark btn-sm w-100 rounded-3 fw-semibold py-2 d-flex align-items-center justify-content-center gap-1">
+                                                                            <i class="bi bi-star-fill"></i> <span>Nilai</span>
+                                                                        </a>
+                                                                    </div>
+                                                                    <div class="col-6">
+                                                                        <a href="<?= base_url('akademik/materi/' . $j->id) ?>" class="btn btn-info text-white btn-sm w-100 rounded-3 fw-semibold py-2 d-flex align-items-center justify-content-center gap-1">
+                                                                            <i class="bi bi-journal-bookmark"></i> <span>Materi</span>
+                                                                        </a>
+                                                                    </div>
+                                                                    <div class="col-6">
+                                                                        <a href="<?= base_url('akademik/kuis/' . $j->id) ?>" class="btn btn-danger btn-sm w-100 rounded-3 fw-semibold py-2 d-flex align-items-center justify-content-center gap-1">
+                                                                            <i class="bi bi-lightning-fill"></i> <span>Kuis</span>
+                                                                        </a>
+                                                                    </div>
+                                                                    <div class="col-6">
+                                                                        <a href="<?= base_url('akademik/rekap_absen/' . $j->id) ?>" class="btn btn-outline-success btn-sm w-100 rounded-3 fw-semibold py-2 d-flex align-items-center justify-content-center gap-1">
+                                                                            <i class="bi bi-clipboard2-check"></i> <span>Rekap</span>
+                                                                        </a>
+                                                                    </div>
+                                                                    <div class="col-6">
+                                                                        <a href="<?= base_url('akademik/kelompok/' . $j->id) ?>" class="btn btn-outline-primary btn-sm w-100 rounded-3 fw-semibold py-2 d-flex align-items-center justify-content-center gap-1">
+                                                                            <i class="bi bi-people-fill"></i> <span>Kelompok</span>
+                                                                        </a>
+                                                                    </div>
+                                                                    <div class="col-6">
+                                                                        <a href="<?= base_url('akademik/portofolio_pembelajaran/' . $j->id) ?>" class="btn btn-outline-dark btn-sm w-100 rounded-3 fw-semibold py-2 d-flex align-items-center justify-content-center gap-1">
+                                                                            <i class="bi bi-briefcase"></i> <span>Portofolio</span>
+                                                                        </a>
+                                                                    </div>
+                                                                    <div class="col-6">
+                                                                        <a href="<?= base_url('akademik/detail_jadwal/' . $j->id) ?>" class="btn btn-outline-secondary btn-sm w-100 rounded-3 fw-semibold py-2 d-flex align-items-center justify-content-center gap-1">
+                                                                            <i class="bi bi-search"></i> <span>Detail</span>
+                                                                        </a>
+                                                                    </div>
+                                                                </div>
+                                                            <?php endif; ?>
+                                                        </div>
+                                                    </div>
                                                 </div>
-                                            </div>
+                                            <?php endforeach; ?>
                                         </div>
-                                    <?php endforeach; ?>
+                                        <script>
+                                            document.addEventListener('DOMContentLoaded', function() {
+                                                var inp = document.getElementById('searchGuruJadwal');
+                                                if (inp) {
+                                                    inp.addEventListener('input', function() {
+                                                        var q = this.value.toLowerCase().trim();
+                                                        document.querySelectorAll('.guru-jadwal-card').forEach(function(card) {
+                                                            var txt = card.getAttribute('data-search') || '';
+                                                            card.style.display = txt.indexOf(q) !== -1 ? '' : 'none';
+                                                        });
+                                                    });
+                                                }
+                                            });
+                                        </script>
+                                    <?php else: ?>
+                                        <div class="text-center py-5">
+                                            <i class="bi bi-calendar-x display-4 text-muted opacity-25"></i>
+                                            <p class="text-muted mt-3 small">Belum ada jadwal yang tersedia untuk Anda.</p>
+                                        </div>
+                                    <?php endif; ?>
                                 </div>
-                            <?php else: ?>
-                                <div class="text-center py-5">
-                                    <i class="bi bi-calendar-x display-4 text-muted opacity-25"></i>
-                                    <p class="text-muted mt-3 small">Belum ada jadwal yang tersedia untuk Anda.</p>
+
+                                <!-- Tab 2: Jadwal Mingguan Ringkas -->
+                                <div class="tab-pane fade" id="guru-view-grid" role="tabpanel">
+                                    <div class="d-flex justify-content-between align-items-center mb-3">
+                                        <small class="text-muted">Geser tabel ke samping pada layar kecil untuk melihat hari Senin–Jumat.</small>
+                                        <a href="<?= base_url('akademik/jadwal_guru') ?>" class="btn btn-primary btn-sm rounded-pill px-3 fw-bold">
+                                            <i class="bi bi-printer-fill me-1"></i> Cetak 1 Halaman A4
+                                        </a>
+                                    </div>
+                                    <div class="table-responsive">
+                                        <table class="table table-bordered table-sm align-middle text-center mb-0" style="min-width: 680px; font-size: 0.78rem;">
+                                            <thead class="table-light">
+                                                <tr>
+                                                    <th style="width: 110px;">Jam</th>
+                                                    <?php foreach ($hari_list as $h): ?>
+                                                        <th><?= $h ?></th>
+                                                    <?php endforeach; ?>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                <?php foreach ($time_slots as $slot_idx => $ts): ?>
+                                                    <tr>
+                                                        <td class="bg-light fw-bold">
+                                                            Jam <?= $slot_idx ?>
+                                                            <div class="text-muted fw-normal" style="font-size: 0.68rem;">
+                                                                <?= $ts['start'] ?>–<?= $ts['end'] ?><br>(Jum: <?= $ts['j_start'] ?>–<?= $ts['j_end'] ?>)
+                                                            </div>
+                                                        </td>
+                                                        <?php foreach ($hari_list as $h): ?>
+                                                            <?php
+                                                            $s_start = strtotime(str_replace('.', ':', $h === 'Jumat' ? $ts['j_start'] : $ts['start']));
+                                                            $s_end = strtotime(str_replace('.', ':', $h === 'Jumat' ? $ts['j_end'] : $ts['end']));
+                                                            $found_item = null;
+                                                            foreach ($jadwal as $jj) {
+                                                                $sessions = [['hari' => $jj->hari, 'jm' => $jj->jam_mulai, 'js' => $jj->jam_selesai]];
+                                                                if (!empty($jj->hari_2)) {
+                                                                    $sessions[] = ['hari' => $jj->hari_2, 'jm' => $jj->jam_mulai_2, 'js' => $jj->jam_selesai_2];
+                                                                }
+                                                                foreach ($sessions as $ss) {
+                                                                    if ($ss['hari'] === $h && !empty($ss['jm']) && !empty($ss['js'])) {
+                                                                        $jm = strtotime($ss['jm']);
+                                                                        $js = strtotime($ss['js']);
+                                                                        if ($jm < ($s_end - 60) && $js > ($s_start + 60)) {
+                                                                            $found_item = $jj;
+                                                                            break 2;
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                            ?>
+                                                            <td>
+                                                                <?php if ($found_item): ?>
+                                                                    <div class="p-1 rounded bg-primary bg-opacity-10">
+                                                                        <div class="fw-bold text-primary"><?= htmlspecialchars($found_item->rombel_nama) ?></div>
+                                                                        <div class="text-dark" style="font-size: 0.72rem;"><?= htmlspecialchars($found_item->nama_mapel) ?></div>
+                                                                    </div>
+                                                                <?php else: ?>
+                                                                    <span class="text-muted opacity-25">-</span>
+                                                                <?php endif; ?>
+                                                            </td>
+                                                        <?php endforeach; ?>
+                                                    </tr>
+                                                <?php endforeach; ?>
+                                            </tbody>
+                                        </table>
+                                    </div>
                                 </div>
-                            <?php endif; ?>
+                            </div>
                         </div>
                     <?php endif; ?>
 
-                    <div class="<?= $level == 'guru' ? 'd-none d-md-block' : '' ?>">
+                    <div class="<?= $is_guru_view ? 'd-none' : '' ?>">
                         <!-- Tabs for View Mode -->
-                        <ul class="nav nav-pills mb-4 gap-2 no-print p-4 pb-0" id="jadwalViewTab" role="tablist">
+                        <ul class="nav nav-pills mb-4 gap-2 no-print p-4 pb-0 align-items-center" id="jadwalViewTab" role="tablist">
                             <li class="nav-item" role="presentation">
                                 <button class="nav-link active rounded-pill fw-bold px-4" id="list-tab" data-bs-toggle="pill" data-bs-target="#view-list" type="button" role="tab" aria-selected="true"><i class="bi bi-list-ul me-2"></i>Tampilan List</button>
                             </li>
                             <li class="nav-item" role="presentation">
                                 <button class="nav-link rounded-pill fw-bold px-4" id="grid-tab" data-bs-toggle="pill" data-bs-target="#view-grid" type="button" role="tab" aria-selected="false"><i class="bi bi-grid-3x3 me-2"></i>Tampilan Cetak / Grid</button>
+                            </li>
+                            <li class="nav-item ms-md-auto" role="presentation">
+                                <a href="<?= base_url('akademik/jadwal_guru') ?>" class="btn btn-outline-primary rounded-pill fw-bold px-3 shadow-sm" style="font-size: 0.88rem;">
+                                    <i class="bi bi-calendar-week me-1"></i> Rekap Jadwal Guru (1 Halaman)
+                                </a>
                             </li>
                         </ul>
                         
@@ -969,6 +1191,25 @@ foreach ($jadwal as $j) {
 
                                     $acc_idx++;
                                     $collapse_id = "collapseRombel" . $acc_idx;
+
+                                    // Gabungkan jadwal mapel yang sama & guru sama untuk tampilan List
+                                    $display_mapels = [];
+                                    foreach ($mapels as $m_item) {
+                                        $is_special = stripos($m_item->nama_mapel, 'Pembiasaan') !== false || stripos($m_item->nama_mapel, 'PPP') !== false || stripos($m_item->nama_mapel, 'Keputrian') !== false;
+                                        $m_key = $is_special ? ($m_item->mapel_id . '_' . $m_item->guru_id . '_' . $m_item->hari) : ($m_item->mapel_id . '_' . $m_item->guru_id);
+                                        if (!isset($display_mapels[$m_key])) {
+                                            $display_mapels[$m_key] = clone $m_item;
+                                        } else {
+                                            if ($m_item->has_nilai > 0 && $display_mapels[$m_key]->has_nilai == 0) {
+                                                $display_mapels[$m_key]->id = $m_item->id;
+                                                $display_mapels[$m_key]->has_nilai = $m_item->has_nilai;
+                                            } elseif ($m_item->has_nilai > 0) {
+                                                $display_mapels[$m_key]->has_nilai = max($display_mapels[$m_key]->has_nilai, $m_item->has_nilai);
+                                            }
+                                            $display_mapels[$m_key]->jml_absen = max($display_mapels[$m_key]->jml_absen, $m_item->jml_absen);
+                                        }
+                                    }
+                                    $display_mapels = array_values($display_mapels);
                                 ?>
                                 <div class="accordion-item border-0 mb-3 shadow-sm p-card" style="border-radius: 16px; overflow: hidden; background: white;">
                                     <h2 class="accordion-header" id="heading<?= $acc_idx ?>">
@@ -981,7 +1222,7 @@ foreach ($jadwal as $j) {
                                                     <div>
                                                         <h5 class="fw-bold mb-0 text-dark"><?= htmlspecialchars($rombel_nama) ?>
                                                         </h5>
-                                                        <small class="text-muted"><i class="bi bi-book me-1"></i> <?= count($mapels) ?> Mata Pelajaran</small>
+                                                        <small class="text-muted"><i class="bi bi-book me-1"></i> <?= count($display_mapels) ?> Mata Pelajaran</small>
                                                     </div>
                                                 </div>
                                                 
@@ -1024,7 +1265,7 @@ foreach ($jadwal as $j) {
                                                         </tr>
                                                     </thead>
                                                     <tbody>
-                                                        <?php $no = 1; foreach ($mapels as $j): ?>
+                                                        <?php $no = 1; foreach ($display_mapels as $j): ?>
                                                             <?php
                                                             $row_bg = ($no % 2 == 0) ? 'background-color: #ffffff;' : 'background-color: #f8fafc;';
                                                             $absen_prog = min(100, round(($j->jml_absen / 21) * 100));
@@ -1181,38 +1422,47 @@ foreach ($jadwal as $j) {
                                     }
 
                                     foreach ($jadwal as $j) {
-                                        $start_time = !empty($j->jam_mulai) ? strtotime((string)$j->jam_mulai) : 0;
-                                        $end_time = !empty($j->jam_selesai) ? strtotime((string)$j->jam_selesai) : 0;
-                                        $h = $j->hari;
-                                        if (!$start_time || !$end_time || empty($h)) continue;
-                                        
-                                        $start_slot = null;
-                                        $end_slot = null;
-                                        
-                                        foreach ($time_slots as $idx => $ts) {
-                                            $slot_start = strtotime(str_replace('.', ':', $h == 'Jumat' ? $ts['j_start'] : $ts['start']));
-                                            $slot_end = strtotime(str_replace('.', ':', $h == 'Jumat' ? $ts['j_end'] : $ts['end']));
-                                            
-                                            // Add 1 minute tolerance to avoid edge overlap issues
-                                            if ($start_time < ($slot_end - 60) && $end_time > ($slot_start + 60)) {
-                                                if ($start_slot === null) $start_slot = $idx;
-                                                $end_slot = $idx;
-                                            }
+                                        $sessions = [
+                                            ['hari' => $j->hari, 'jam_mulai' => $j->jam_mulai, 'jam_selesai' => $j->jam_selesai]
+                                        ];
+                                        if (!empty($j->hari_2) && !empty($j->jam_mulai_2) && !empty($j->jam_selesai_2)) {
+                                            $sessions[] = ['hari' => $j->hari_2, 'jam_mulai' => $j->jam_mulai_2, 'jam_selesai' => $j->jam_selesai_2];
                                         }
-                                        
-                                        if ($start_slot !== null && $end_slot !== null) {
-                                            // Handle cross-istirahat
-                                            if ($start_slot <= 4 && $end_slot >= 5) $end_slot = 4;
-                                            if ($start_slot <= 6 && $end_slot >= 7) $end_slot = 6;
+
+                                        foreach ($sessions as $sess) {
+                                            $start_time = !empty($sess['jam_mulai']) ? strtotime((string)$sess['jam_mulai']) : 0;
+                                            $end_time = !empty($sess['jam_selesai']) ? strtotime((string)$sess['jam_selesai']) : 0;
+                                            $h = $sess['hari'];
+                                            if (!$start_time || !$end_time || empty($h)) continue;
                                             
-                                            $rowspan = $end_slot - $start_slot + 1;
-                                            $matrix[$h][$start_slot] = [
-                                                'type' => 'cell',
-                                                'rowspan' => $rowspan,
-                                                'data' => $j
-                                            ];
-                                            for ($s = $start_slot + 1; $s <= $end_slot; $s++) {
-                                                $matrix[$h][$s] = 'skip';
+                                            $start_slot = null;
+                                            $end_slot = null;
+                                            
+                                            foreach ($time_slots as $idx => $ts) {
+                                                $slot_start = strtotime(str_replace('.', ':', $h == 'Jumat' ? $ts['j_start'] : $ts['start']));
+                                                $slot_end = strtotime(str_replace('.', ':', $h == 'Jumat' ? $ts['j_end'] : $ts['end']));
+                                                
+                                                // Add 1 minute tolerance to avoid edge overlap issues
+                                                if ($start_time < ($slot_end - 60) && $end_time > ($slot_start + 60)) {
+                                                    if ($start_slot === null) $start_slot = $idx;
+                                                    $end_slot = $idx;
+                                                }
+                                            }
+                                            
+                                            if ($start_slot !== null && $end_slot !== null) {
+                                                // Handle cross-istirahat
+                                                if ($start_slot <= 4 && $end_slot >= 5) $end_slot = 4;
+                                                if ($start_slot <= 6 && $end_slot >= 7) $end_slot = 6;
+                                                
+                                                $rowspan = $end_slot - $start_slot + 1;
+                                                $matrix[$h][$start_slot] = [
+                                                    'type' => 'cell',
+                                                    'rowspan' => $rowspan,
+                                                    'data' => $j
+                                                ];
+                                                for ($s = $start_slot + 1; $s <= $end_slot; $s++) {
+                                                    $matrix[$h][$s] = 'skip';
+                                                }
                                             }
                                         }
                                     }
@@ -1417,7 +1667,13 @@ foreach ($jadwal as $j) {
                                                             }
                                                             ?>
                                                             <td class="cell-data p-1">
-                                                                <?php foreach ($matched_schedules as $sched): 
+                                                                <?php 
+                                                                $printed_mapels = [];
+                                                                foreach ($matched_schedules as $sched): 
+                                                                    $sched_cell_key = $sched->mapel_id . '_' . $sched->guru_id;
+                                                                    if (isset($printed_mapels[$sched_cell_key])) continue;
+                                                                    $printed_mapels[$sched_cell_key] = true;
+                                                                    
                                                                     $bg_color = '';
                                                                     if (isset($mapel_colors[$sched->mapel_id])) {
                                                                         $bg_color = 'background-color: ' . $mapel_colors[$sched->mapel_id] . ' !important;';
@@ -1463,8 +1719,90 @@ foreach ($jadwal as $j) {
                 </div>
             </div>
         </div>
-
-
-
-
     </div>
+
+<!-- Modal Siswa Sedang Ujian -->
+<div class="modal fade" id="modalSiswaAktifKuis" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content border-0 shadow-lg rounded-4">
+            <div class="modal-header border-0 bg-primary text-white p-4 rounded-top-4">
+                <div>
+                    <h5 class="modal-title fw-bold mb-0"><i class="bi bi-person-workspace me-2"></i>Siswa Sedang Ujian</h5>
+                    <small class="opacity-75" id="modalSiswaAktifSubtitle">Memuat info kuis...</small>
+                </div>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body p-4" id="modalSiswaAktifBody"></div>
+            <div class="modal-footer border-0 bg-light p-3 rounded-bottom-4 d-flex justify-content-between">
+                <button type="button" class="btn btn-outline-primary btn-sm rounded-pill px-3 fw-bold" id="btnRefreshSiswaAktifKuis">
+                    <i class="bi bi-arrow-clockwise me-1"></i> Refresh
+                </button>
+                <div class="d-flex gap-2">
+                    <a href="#" id="btnLinkHasilKuisModal" class="btn btn-warning text-dark btn-sm rounded-pill px-3 fw-bold">
+                        <i class="bi bi-bar-chart-line me-1"></i> Pantau Lengkap
+                    </a>
+                    <button type="button" class="btn btn-secondary btn-sm rounded-pill px-3" data-bs-dismiss="modal">Tutup</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    $(document).ready(function() {
+        let activeModalKuisId = null;
+
+        function loadSiswaAktifKuis(kuisId) {
+            activeModalKuisId = kuisId;
+            $('#modalSiswaAktifBody').html('<div class="text-center py-4 text-muted"><span class="spinner-border spinner-border-sm me-2"></span>Memuat daftar siswa...</div>');
+            $('#btnLinkHasilKuisModal').attr('href', '<?= base_url('akademik/lihat_hasil_kuis/') ?>' + kuisId);
+
+            $.getJSON('<?= base_url('akademik/ajax_siswa_aktif_kuis/') ?>' + kuisId, function(res) {
+                if (!res.success) {
+                    $('#modalSiswaAktifBody').html('<div class="alert alert-danger mb-0">' + (res.message || 'Gagal memuat data.') + '</div>');
+                    return;
+                }
+                const k = res.kuis || {};
+                $('#modalSiswaAktifSubtitle').text((k.judul || 'Kuis') + (k.nama_mapel ? ' • ' + k.nama_mapel : '') + (k.rombel_nama ? ' (' + k.rombel_nama + ')' : ''));
+
+                const list = res.students || [];
+                if (!list.length) {
+                    $('#modalSiswaAktifBody').html('<div class="text-center py-4 text-muted"><i class="bi bi-check2-circle fs-2 d-block mb-2 text-success"></i>Tidak ada siswa yang sedang mengerjakan saat ini.</div>');
+                    return;
+                }
+
+                let html = '<div class="list-group list-group-flush">';
+                list.forEach(function(s, idx) {
+                    const nama = $('<div>').text(s.nama || s.siswa_nim || '-').html();
+                    const nim = $('<div>').text(s.siswa_nim || '-').html();
+                    const kelas = $('<div>').text(s.rombel_nama || '-').html();
+                    const mulai = s.waktu_mulai ? s.waktu_mulai.substring(11, 16) + ' WIB' : '-';
+                    html += '<div class="list-group-item px-0 py-2 d-flex align-items-center justify-content-between gap-2">';
+                    html += '  <div class="d-flex align-items-center gap-2 overflow-hidden">';
+                    html += '    <span class="badge bg-primary bg-opacity-10 text-primary rounded-circle d-inline-flex align-items-center justify-content-center flex-shrink-0" style="width:28px;height:28px;">' + (idx + 1) + '</span>';
+                    html += '    <div class="overflow-hidden">';
+                    html += '      <div class="fw-bold text-dark text-truncate" style="font-size:0.86rem;">' + nama + '</div>';
+                    html += '      <div class="text-muted" style="font-size:0.74rem;">NIS/NIM: ' + nim + ' &bull; ' + kelas + '</div>';
+                    html += '    </div>';
+                    html += '  </div>';
+                    html += '  <span class="badge bg-warning bg-opacity-10 text-dark border border-warning border-opacity-25 rounded-pill flex-shrink-0" style="font-size:0.72rem;"><i class="bi bi-clock me-1"></i>Mulai ' + mulai + '</span>';
+                    html += '</div>';
+                });
+                html += '</div>';
+                $('#modalSiswaAktifBody').html(html);
+            }).fail(function() {
+                $('#modalSiswaAktifBody').html('<div class="alert alert-danger mb-0">Gagal menghubungi server.</div>');
+            });
+        }
+
+        $(document).on('click', '.btn-lihat-siswa-kuis', function() {
+            const kuisId = $(this).data('kuis-id');
+            bootstrap.Modal.getOrCreateInstance(document.getElementById('modalSiswaAktifKuis')).show();
+            loadSiswaAktifKuis(kuisId);
+        });
+
+        $('#btnRefreshSiswaAktifKuis').on('click', function() {
+            if (activeModalKuisId) loadSiswaAktifKuis(activeModalKuisId);
+        });
+    });
+</script>

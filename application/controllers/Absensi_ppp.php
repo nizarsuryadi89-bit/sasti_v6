@@ -24,6 +24,57 @@ class Absensi_ppp extends CI_Controller
         }
     }
 
+    /** Only admins and accounts explicitly granted Poe Ibu access see this shortcut. */
+    private function _can_access_poeibu()
+    {
+        $roles = [
+            strtolower((string) $this->session->userdata('current_role')),
+            strtolower((string) $this->session->userdata('level'))
+        ];
+        if (array_intersect($roles, ['admin', 'superadmin', 'administrator'])) {
+            return true;
+        }
+        $user_id = (string) $this->session->userdata('user_id');
+        $username = (string) $this->session->userdata('username');
+        if ($user_id === '' && $username === '') {
+            return false;
+        }
+
+        $has_grant = function ($url, $akses_users) use ($user_id, $username) {
+            $path = trim((string) parse_url((string) $url, PHP_URL_PATH), '/');
+            $segments = array_values(array_filter(explode('/', strtolower($path)), 'strlen'));
+            $segments = array_values(array_filter($segments, function ($segment) {
+                return $segment !== 'index.php';
+            }));
+            if (!in_array('poeibu', $segments, true)) return false;
+
+            $grants = array_filter(array_map('trim', explode(',', (string) $akses_users)), 'strlen');
+            return ($user_id !== '' && in_array($user_id, $grants, true))
+                || ($username !== '' && in_array($username, $grants, true));
+        };
+
+        if ($this->db->table_exists('tbl_menu') && $this->db->field_exists('akses_users', 'tbl_menu')) {
+            $menus = $this->db->select('url, akses_users')->where('is_active', 1)->get('tbl_menu')->result();
+            foreach ($menus as $menu) {
+                if ($has_grant($menu->url, $menu->akses_users)) return true;
+            }
+        }
+
+        if ($this->db->table_exists('tbl_submenu') && $this->db->field_exists('akses_users', 'tbl_submenu')) {
+            $submenus = $this->db->select('sm.url, sm.akses_users')
+                ->from('tbl_submenu sm')
+                ->join('tbl_menu m', 'm.id = sm.menu_id', 'inner')
+                ->where('m.is_active', 1)
+                ->where('sm.is_active', 1)
+                ->get()->result();
+            foreach ($submenus as $submenu) {
+                if ($has_grant($submenu->url, $submenu->akses_users)) return true;
+            }
+        }
+
+        return false;
+    }
+
     public function index()
     {
         $level = $this->session->userdata('level');
@@ -63,6 +114,7 @@ class Absensi_ppp extends CI_Controller
         $data['jadwal_ppp'] = $this->db->get()->result();
         $data['is_admin'] = $is_admin;
         $data['current_role'] = $current_role;
+        $data['can_access_poeibu'] = $this->_can_access_poeibu();
 
         $this->load->view('head', $data);
         $this->load->view('ppp/index', $data);
@@ -73,7 +125,7 @@ class Absensi_ppp extends CI_Controller
     {
         $level = $this->session->userdata('level');
         $current_role = $this->session->userdata('current_role') ?: $level;
-        if (!in_array($current_role, ['admin', 'superadmin', 'administrator', 'kepsek'])) {
+        if (!in_array($current_role, ['admin', 'superadmin', 'administrator', 'kepsek', 'operator', 'guru', 'piket'])) {
             show_404();
         }
 
@@ -95,7 +147,11 @@ class Absensi_ppp extends CI_Controller
         $data['hari_ini'] = $hari_map[$hari_ini_en];
         $data['tanggal_ini'] = $tanggal_ini;
 
-        $this->db->select('j.id as jadwal_id, r.rombel_nama, g.guru_namalengkap as nama_guru, (SELECT COUNT(id) FROM tbl_jurnal_ppp WHERE jadwal_id = j.id AND tanggal = "' . $tanggal_ini . '") as sudah_input');
+        // 1. Dapatkan map siswa yang tertahan di piket / kesiangan hari ini (berhak MBG)
+        $piket_map = $this->_get_piket_kesiangan_map($tanggal_ini);
+
+        // 2. Query jadwal kegiatan PPP hari ini
+        $this->db->select('j.id as jadwal_id, j.rombel_id, r.rombel_nama, g.guru_namalengkap as nama_guru, (SELECT COUNT(id) FROM tbl_jurnal_ppp WHERE jadwal_id = j.id AND tanggal = "' . $tanggal_ini . '") as sudah_input');
         $this->db->from('tbl_jadwal j');
         $this->db->join('tbl_mapel m', 'j.mapel_id = m.id');
         $this->db->join('tbl_rombel r', 'j.rombel_id = r.rombel_id');
@@ -108,6 +164,107 @@ class Absensi_ppp extends CI_Controller
 
         $monitoring = $this->db->get()->result();
 
+        // 3. Ambil data siswa aktif untuk seluruh rombel yang ada pada jadwal
+        $rombel_ids = array_unique(array_filter(array_column($monitoring, 'rombel_id')));
+        $siswa_by_rombel = [];
+        if (!empty($rombel_ids)) {
+            $this->db->select('nim, nama, jenis_kelamin, rombel_id');
+            $this->db->where_in('rombel_id', $rombel_ids);
+            $this->db->where('status', '1');
+            $this->db->order_by('nama', 'ASC');
+            $res_siswa = $this->db->get('tbl_siswa')->result_array();
+            foreach ($res_siswa as $s) {
+                $siswa_by_rombel[$s['rombel_id']][] = $s;
+            }
+        }
+
+        // 4. Ambil data absensi PPP untuk jadwal-jadwal hari ini
+        $jadwal_ids = array_unique(array_filter(array_column($monitoring, 'jadwal_id')));
+        $abs_by_jadwal = [];
+        if (!empty($jadwal_ids)) {
+            $this->db->select('jadwal_id, siswa_nim, status');
+            $this->db->where('tanggal', $tanggal_ini);
+            $this->db->where_in('jadwal_id', $jadwal_ids);
+            $res_abs = $this->db->get('tbl_absensi_ppp')->result_array();
+            foreach ($res_abs as $a) {
+                $abs_by_jadwal[$a['jadwal_id']][$a['siswa_nim']] = $a['status'];
+            }
+        }
+
+        // 5. Kalkulasi MBG per kelas dan grand total seluruh sekolah
+        $grand_total_siswa = 0;
+        $grand_hadir_ppp = 0;
+        $grand_tertahan_piket = 0;
+        $grand_total_mbg = 0;
+        $grand_tidak_hadir = 0;
+        $grand_sudah_input = 0;
+        $grand_belum_input = 0;
+
+        foreach ($monitoring as $m) {
+            $students = isset($siswa_by_rombel[$m->rombel_id]) ? $siswa_by_rombel[$m->rombel_id] : [];
+            $abs_map = isset($abs_by_jadwal[$m->jadwal_id]) ? $abs_by_jadwal[$m->jadwal_id] : [];
+
+            $hadir_ppp = 0;
+            $tertahan_piket = 0;
+            $tidak_hadir = 0;
+            $detail_siswa = [];
+
+            foreach ($students as $s) {
+                $nim = $s['nim'];
+                $status_ppp = isset($abs_map[$nim]) ? $abs_map[$nim] : null;
+                $catatan_piket = isset($piket_map[$nim]) ? $piket_map[$nim] : null;
+
+                $is_mbg = false;
+                $kategori_mbg = 'tidak_hadir';
+
+                if ($status_ppp === 'Hadir') {
+                    $hadir_ppp++;
+                    $is_mbg = true;
+                    $kategori_mbg = 'hadir_ppp';
+                } elseif (!empty($catatan_piket)) {
+                    // Siswa di PPP 'Tidak Hadir' atau belum diabsen, tetapi tercatat di piket kesiangan -> hadir sekolah & berhak MBG
+                    $tertahan_piket++;
+                    $is_mbg = true;
+                    $kategori_mbg = 'tertahan_piket';
+                } else {
+                    $tidak_hadir++;
+                    $is_mbg = false;
+                    $kategori_mbg = 'tidak_hadir';
+                }
+
+                $detail_siswa[] = [
+                    'nim' => $nim,
+                    'nama' => $s['nama'],
+                    'jenis_kelamin' => $s['jenis_kelamin'],
+                    'status_ppp' => $status_ppp,
+                    'catatan_piket' => $catatan_piket,
+                    'is_mbg' => $is_mbg,
+                    'kategori_mbg' => $kategori_mbg
+                ];
+            }
+
+            $total_mbg = $hadir_ppp + $tertahan_piket;
+            $m->total_siswa = count($students);
+            $m->hadir_ppp = $hadir_ppp;
+            $m->tertahan_piket = $tertahan_piket;
+            $m->total_mbg = $total_mbg;
+            $m->tidak_hadir = $tidak_hadir;
+            $m->detail_siswa = $detail_siswa;
+
+            if ($m->sudah_input > 0) {
+                $grand_sudah_input++;
+            } else {
+                $grand_belum_input++;
+            }
+
+            $grand_total_siswa += $m->total_siswa;
+            $grand_hadir_ppp += $hadir_ppp;
+            $grand_tertahan_piket += $tertahan_piket;
+            $grand_total_mbg += $total_mbg;
+            $grand_tidak_hadir += $tidak_hadir;
+        }
+
+        // Urutkan kelas berdasarkan tingkat X, XI, XII
         usort($monitoring, function ($a, $b) {
             $get_weight = function ($nama) {
                 if (strpos($nama, 'XII') === 0)
@@ -140,10 +297,76 @@ class Absensi_ppp extends CI_Controller
         });
 
         $data['monitoring_hari_ini'] = $monitoring;
+        $data['grand_total_siswa'] = $grand_total_siswa;
+        $data['grand_hadir_ppp'] = $grand_hadir_ppp;
+        $data['grand_tertahan_piket'] = $grand_tertahan_piket;
+        $data['grand_total_mbg'] = $grand_total_mbg;
+        $data['grand_tidak_hadir'] = $grand_tidak_hadir;
+        $data['grand_sudah_input'] = $grand_sudah_input;
+        $data['grand_belum_input'] = $grand_belum_input;
+        $data['persen_mbg'] = $grand_total_siswa > 0 ? round(($grand_total_mbg / $grand_total_siswa) * 100, 1) : 0;
+        $data['persen_input'] = count($monitoring) > 0 ? round(($grand_sudah_input / count($monitoring)) * 100, 1) : 0;
 
         $this->load->view('head', $data);
         $this->load->view('ppp/monitoring', $data);
         $this->load->view('footer');
+    }
+
+    private function _get_piket_kesiangan_map($tanggal)
+    {
+        $piket_map = [];
+
+        // 1. Ambil ID jenis pelanggaran yang terkait keterlambatan / kesiangan
+        $res_viol = $this->db->select('pelanggaran_id')
+            ->group_start()
+                ->like('pelanggaran_nama', 'terlambat masuk')
+                ->or_like('pelanggaran_nama', 'terlambat kurang')
+                ->or_like('pelanggaran_nama', 'terlambat lebih')
+                ->or_like('pelanggaran_nama', 'kesiangan')
+            ->group_end()
+            ->get('tbl_pelanggaran')->result_array();
+
+        $viol_ids = !empty($res_viol) ? array_map('intval', array_column($res_viol, 'pelanggaran_id')) : [53, 111, 112];
+
+        // 2. Ambil catatan siswa di tbl_pelanggaran_siswa
+        if (!empty($viol_ids)) {
+            $this->db->select('ps.nim, p.pelanggaran_nama');
+            $this->db->join('tbl_pelanggaran p', 'ps.pelanggaran_id = p.pelanggaran_id');
+            $this->db->where('ps.pelanggaran_tgl', $tanggal);
+            $this->db->where_in('ps.pelanggaran_id', $viol_ids);
+            $res1 = $this->db->get('tbl_pelanggaran_siswa ps')->result_array();
+            foreach ($res1 as $r) {
+                $piket_map[$r['nim']] = $r['pelanggaran_nama'];
+            }
+        }
+
+        // 3. Ambil catatan absensi_siswa dengan keterangan kesiangan / dispensasi / hadir
+        $this->db->select('nim, keterangan');
+        $this->db->where('tanggal', $tanggal);
+        $this->db->where_in('keterangan', ['kesiangan', 'dispensasi', 'hadir']);
+        $res2 = $this->db->get('absensi_siswa')->result_array();
+        foreach ($res2 as $r) {
+            if (!isset($piket_map[$r['nim']])) {
+                $piket_map[$r['nim']] = 'Piket: ' . ucfirst($r['keterangan']);
+            }
+        }
+
+        // 4. Ambil catatan tbl_piket_siswa_absen (catatan piket guru dengan kata kunci terlambat/kesiangan/dispensasi)
+        $this->db->select('nim, keterangan');
+        $this->db->where('tanggal', $tanggal);
+        $this->db->group_start()
+            ->like('keterangan', 'terlambat')
+            ->or_like('keterangan', 'kesiangan')
+            ->or_like('keterangan', 'dispensasi')
+        ->group_end();
+        $res3 = $this->db->get('tbl_piket_siswa_absen')->result_array();
+        foreach ($res3 as $r) {
+            if (!isset($piket_map[$r['nim']])) {
+                $piket_map[$r['nim']] = 'Piket: ' . ucfirst($r['keterangan']);
+            }
+        }
+
+        return $piket_map;
     }
 
     public function kelola($jadwal_id)
@@ -178,6 +401,7 @@ class Absensi_ppp extends CI_Controller
 
         $data['jadwal'] = $jadwal;
         $data['tanggal'] = $tanggal;
+        $data['can_access_poeibu'] = $this->_can_access_poeibu();
 
         // Get students directly from tbl_siswa based on rombel_id
         $this->db->select('s.nama, s.nim, s.jenis_kelamin, s.foto, r.rombel_nama');
@@ -230,6 +454,13 @@ class Absensi_ppp extends CI_Controller
         // Fetch jadwal tadarus
         $data['jadwal_tadarus'] = $this->Ppp_model->get_jadwal_tadarus($tanggal);
 
+        // Fetch piket kesiangan map (indikator siswa terlambat/tertahan di piket yang berhak MBG)
+        $data['piket_kesiangan_map'] = $this->_get_piket_kesiangan_map($tanggal);
+
+        // Fetch data akumulasi Poe Ibu kelas pada jadwal & tanggal ini
+        $this->load->model('Poeibu_model');
+        $data['poeibu_kelas'] = $this->Poeibu_model->get_setoran_kelas($jadwal_id, $tanggal);
+
         $this->load->view('head', $data);
         $this->load->view('ppp/kelola', $data);
         $this->load->view('footer');
@@ -240,9 +471,34 @@ class Absensi_ppp extends CI_Controller
         $jadwal_id = $this->input->post('jadwal_id');
         $tanggal = $this->input->post('tanggal');
         $nim_status = $this->input->post('absensi'); // array: nim => status
+        $poeibu_jml = (int) $this->input->post('poeibu_jumlah_siswa');
+        $poeibu_nom = $this->input->post('poeibu_total_nominal');
+        $poeibu_ket = (string) $this->input->post('poeibu_keterangan', true);
 
         if ($this->Ppp_model->simpan_absensi($jadwal_id, $tanggal, $nim_status)) {
-            $this->session->set_flashdata('success', 'Absensi PPP berhasil disimpan.');
+            // Simpan akumulasi Gerakan Rereongan Poe Ibu per kelas bersamaan dengan absensi PPP
+            $this->load->model('Poeibu_model');
+            $jadwal_row = $this->db->select('rombel_id, guru_id')->where('id', (int) $jadwal_id)->get('tbl_jadwal')->row();
+            $rombel_id = $jadwal_row ? (int) $jadwal_row->rombel_id : 0;
+            $guru_id = $jadwal_row ? (int) $jadwal_row->guru_id : (int) $this->session->userdata('guru_id');
+            $poeibu_res = $this->Poeibu_model->simpan_setoran_kelas(
+                $jadwal_id,
+                $rombel_id,
+                $guru_id,
+                $tanggal,
+                $poeibu_jml,
+                $poeibu_nom,
+                $poeibu_ket
+            );
+
+            // Otomatis tandai guru hadir (status: masuk) di Monitoring KBM
+            $this->load->model('Kbm_model');
+            $this->Kbm_model->sync_single_jadwal($jadwal_id, $tanggal);
+            $msg = 'Absensi PPP berhasil disimpan.';
+            if (!empty($poeibu_res['total_nominal'])) {
+                $msg .= ' Akumulasi Poe Ibu kelas: Rp ' . number_format($poeibu_res['total_nominal'], 0, ',', '.') . ($poeibu_res['jumlah_siswa_ikut'] > 0 ? ' (' . $poeibu_res['jumlah_siswa_ikut'] . ' siswa).' : '.');
+            }
+            $this->session->set_flashdata('success', $msg);
         } else {
             $this->session->set_flashdata('error', 'Gagal menyimpan absensi PPP.');
         }
@@ -286,6 +542,9 @@ class Absensi_ppp extends CI_Controller
         ];
 
         if ($this->Ppp_model->simpan_jurnal($data)) {
+            // Otomatis tandai guru hadir (status: masuk) di Monitoring KBM
+            $this->load->model('Kbm_model');
+            $this->Kbm_model->sync_single_jadwal($data['jadwal_id'], $data['tanggal']);
             $this->session->set_flashdata('success', 'Jurnal PPP berhasil disimpan.');
         } else {
             $this->session->set_flashdata('error', 'Gagal menyimpan Jurnal PPP.');

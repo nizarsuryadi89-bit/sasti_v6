@@ -1,4 +1,11 @@
 <div class="container-fluid px-3 px-md-4 py-4">
+    <?php if ($this->session->flashdata('success')): ?>
+        <div class="alert alert-success border-0 rounded-3 shadow-sm"><?= html_escape($this->session->flashdata('success')) ?></div>
+    <?php endif; ?>
+    <?php if ($this->session->flashdata('error')): ?>
+        <div class="alert alert-danger border-0 rounded-3 shadow-sm"><?= html_escape($this->session->flashdata('error')) ?></div>
+    <?php endif; ?>
+
     <!-- Breadcrumb & Top Bar -->
     <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-3">
         <div>
@@ -74,6 +81,15 @@
                     <i class="bi bi-printer-fill"></i>
                     <span>Cetak Semua Raport</span>
                 </a>
+
+                <form action="<?= base_url('raport/arsipkan_nilai_semester/' . $rombel_selected->rombel_id . '/' . $tipe_ujian) ?>"
+                      method="post" class="m-0"
+                      onsubmit="return confirm('Simpan atau perbarui arsip nilai akhir <?= strtoupper($tipe_ujian) ?> untuk kelas ini? Arsip ini menjadi referensi semester berikutnya.');">
+                    <button type="submit" class="btn btn-sm btn-outline-primary rounded-pill px-3 shadow-sm d-inline-flex align-items-center gap-1">
+                        <i class="bi bi-archive-fill"></i>
+                        <span>Arsipkan Nilai <?= strtoupper($tipe_ujian) ?></span>
+                    </button>
+                </form>
             <?php endif; ?>
         </div>
     </div>
@@ -96,9 +112,15 @@
         <?php
         $siswa_rank = $leger['siswa_rank'] ?? [];
         $total_siswa = count($siswa_rank);
-        $avg_kelas = $total_siswa > 0 ? round(array_sum(array_column($siswa_rank, 'rata_rata')) / $total_siswa, 1) : 0;
-        $max_kelas = $total_siswa > 0 ? max(array_column($siswa_rank, 'rata_rata')) : 0;
-        $min_kelas = $total_siswa > 0 ? min(array_column($siswa_rank, 'rata_rata')) : 0;
+        $siswa_dengan_nilai = array_values(array_filter($siswa_rank, function ($siswa) {
+            return !empty($siswa['mapel_terisi']);
+        }));
+        $jumlah_siswa_dengan_nilai = count($siswa_dengan_nilai);
+        $nilai_rerata_siswa = array_column($siswa_dengan_nilai, 'rata_rata');
+        $avg_kelas = $jumlah_siswa_dengan_nilai > 0 ? round(array_sum($nilai_rerata_siswa) / $jumlah_siswa_dengan_nilai, 1) : 0;
+        $max_kelas = $jumlah_siswa_dengan_nilai > 0 ? max($nilai_rerata_siswa) : 0;
+        $min_kelas = $jumlah_siswa_dengan_nilai > 0 ? min($nilai_rerata_siswa) : 0;
+        $nilai_kelas_lengkap = $total_mapel > 0 && $mapel_lengkap === $total_mapel;
         ?>
         <div class="row g-3 mb-4">
             <!-- Wali Kelas Info -->
@@ -138,15 +160,15 @@
             <!-- Rata-rata Kelas -->
             <div class="col-6 col-md-2 col-xl-2">
                 <div class="card border-0 rounded-4 shadow-sm h-100 p-3 bg-white" style="border-left: 4px solid #10b981 !important;">
-                    <small class="text-muted text-uppercase fw-bold" style="font-size: 0.7rem;">Rerata Kelas</small>
+                    <small class="text-muted text-uppercase fw-bold" style="font-size: 0.7rem;" title="Rerata mapel yang sudah memiliki nilai; nilai masih sementara jika pengisian belum lengkap.">Rerata Kelas (Mapel Terisi)</small>
                     <div class="d-flex align-items-baseline gap-2 mt-1">
                         <h3 class="fw-bold text-success mb-0"><?= $avg_kelas ?></h3>
                         <span class="badge bg-success bg-opacity-10 text-success rounded-pill" style="font-size: 0.7rem;">
-                            <?= $avg_kelas >= 85 ? 'Sangat Baik' : ($avg_kelas >= 75 ? 'Baik' : 'Cukup') ?>
+                            <?= !$nilai_kelas_lengkap ? 'Sementara' : ($avg_kelas >= 85 ? 'Sangat Baik' : ($avg_kelas >= 75 ? 'Baik' : 'Cukup')) ?>
                         </span>
                     </div>
                     <small class="text-muted mt-1 d-block" style="font-size: 0.75rem;">
-                        Tertinggi: <strong class="text-dark"><?= $max_kelas ?></strong>
+                        <?= $jumlah_siswa_dengan_nilai ?> siswa memiliki nilai · Tertinggi: <strong class="text-dark"><?= $max_kelas ?></strong>
                     </small>
                 </div>
             </div>
@@ -208,7 +230,12 @@
                         <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
                             <div>
                                 <h5 class="fw-bold text-dark mb-1">Leger Nilai Akhir <?= strtoupper($tipe_ujian) ?></h5>
-                                <p class="text-muted small mb-0">Rekapitulasi Nilai Akhir (NA) seluruh mata pelajaran berdasarkan bobot kurikulum.</p>
+                                <p class="text-muted small mb-0">
+                                    Rekapitulasi Nilai Akhir (NA) berdasarkan bobot kurikulum.
+                                    <?php if (!empty($leger['semester_sebelumnya_label'])): ?>
+                                        Nilai kecil berwarna biru adalah referensi <?= htmlspecialchars($leger['semester_sebelumnya_label']) ?> dan tidak masuk perhitungan PSAT/PSAS.
+                                    <?php endif; ?>
+                                </p>
                             </div>
                             <div class="d-flex align-items-center gap-2">
                                 <span class="badge bg-light text-dark border px-2 py-1 small">
@@ -239,7 +266,7 @@
                                             MATA PELAJARAN
                                         </th>
                                         <th class="text-center bg-light" style="width: 70px;" rowspan="2">Total</th>
-                                        <th class="text-center bg-light" style="width: 70px;" rowspan="2">Rerata</th>
+                                        <th class="text-center bg-light" style="width: 85px;" rowspan="2" title="Rata-rata hanya dari mata pelajaran yang sudah memiliki nilai akhir">Rerata*</th>
                                         <th class="text-center bg-light" style="width: 90px;" rowspan="2">Aksi</th>
                                     </tr>
                                     <tr class="table-light">
@@ -278,6 +305,7 @@
                                                 <!-- Nilai Mapel -->
                                                 <?php foreach ($leger['jadwal'] as $j): 
                                                     $val = $s['nilai_per_mapel'][$j->id]['na'] ?? 0;
+                                                    $nilai_sebelumnya = $s['nilai_sebelumnya_per_mapel'][$j->id] ?? null;
                                                     $badge_color = 'text-muted';
                                                     if ($val >= 85) $badge_color = 'text-success fw-bold';
                                                     elseif ($val >= 75) $badge_color = 'text-primary fw-bold';
@@ -286,6 +314,11 @@
                                                 ?>
                                                     <td class="<?= $badge_color ?>">
                                                         <?= $val > 0 ? $val : '-' ?>
+                                                        <?php if ($nilai_sebelumnya !== null && $nilai_sebelumnya !== ''): ?>
+                                                            <small class="d-block text-info fw-normal" title="Nilai semester sebelumnya; hanya referensi">
+                                                                Lalu: <?= htmlspecialchars((string) $nilai_sebelumnya) ?>
+                                                            </small>
+                                                        <?php endif; ?>
                                                     </td>
                                                 <?php endforeach; ?>
 

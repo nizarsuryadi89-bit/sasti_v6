@@ -30,5 +30,20 @@
             <th>Kelas</th>
             <td><?= $siswa['rombel_nama'] ?></td>
         </tr>
+        <?php if (!empty($siswa['belajarid_email'])): ?>
+        <tr>
+            <th>Akun Belajar.id</th>
+            <td>
+                <span class="badge bg-light text-primary border border-primary-subtle px-2.5 py-1 font-monospace">
+                    <i class="bi bi-google me-1"></i> <?= htmlspecialchars($siswa['belajarid_email']) ?>
+                </span>
+                <?php if (!empty($siswa['belajarid_password'])): ?>
+                    <div class="mt-1 small text-muted">
+                        Password Awal: <code class="text-dark fw-bold"><?= htmlspecialchars($siswa['belajarid_password']) ?></code>
+                    </div>
+                <?php endif; ?>
+            </td>
+        </tr>
+        <?php endif; ?>
     </table>
 </div>

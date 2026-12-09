@@ -576,7 +576,7 @@ class Pelanggaran extends CI_Controller
                     $pesan .= "Hormat kami,\nBimbingan Konseling (BK) SMAN 4 Tasikmalaya";
                     
                     // Fire and forget WA message
-                    send_wa($siswa->no_hp_ortu, $pesan);
+                    send_wa($siswa->no_hp_ortu, $pesan, null, 'Catatan Pelanggaran');
                 }
             }
         }

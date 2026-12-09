@@ -1,6 +1,11 @@
 # SASTI Sarana Prasarana — Step 1.3
 
-Migration manual: [sql/202610030001_sarpras_foundation.sql](sql/202610030001_sarpras_foundation.sql).
+Migration manual:
+[sql/202610030001_sarpras_foundation.sql](sql/202610030001_sarpras_foundation.sql),
+then [sql/202612070001_sarpras_barang_foto.sql](sql/202612070001_sarpras_barang_foto.sql)
+to enable photos in the master goods catalog, and
+[sql/202612070002_sarpras_aset_jumlah.sql](sql/202612070002_sarpras_aset_jumlah.sql)
+to store aggregated asset quantities.
 
 File ini memakai pola SQL manual yang sudah digunakan proyek. Konfigurasi
 `application/config/migration.php` tetap tidak berubah. SQL ini tidak dijalankan
@@ -20,6 +25,12 @@ Belum diterapkan pada database SASTI yang dikonfigurasi aplikasi.
 | `sarpras_aset` | `barang_id` → `sarpras_barang.id`; `ruangan_id` nullable → `sarpras_ruangan.id` |
 | `sarpras_riwayat_kondisi` | `aset_id` → `sarpras_aset.id`; pemeriksa → `users.id` |
 | `sarpras_mutasi` | Aset, ruangan asal/tujuan nullable, petugas → `users.id` |
+
+`sarpras_barang.foto` menyimpan nama/path relatif foto katalog barang. Foto aset
+individual tetap disimpan terpisah pada `sarpras_aset.foto`. Modal Live memakai
+foto aset individual lebih dahulu, lalu foto katalog sebagai fallback melalui
+folder `assets/uploads/sarpras_aset/` dan `assets/uploads/sarpras_barang/` pada
+base URL aplikasi.
 
 Semua field minimal pada spesifikasi Step 1 tersedia. `created_by` dan `updated_by`
 ditambahkan pada seluruh tabel. `sekolah_id` pada area menghubungkan hierarki ke
@@ -171,6 +182,38 @@ referensi secara jelas saat integrasi.
 
 ## Pengujian
 
+### Migration foto master barang
+
+Setelah migration foundation berhasil diterapkan, lakukan backup database tujuan
+dan periksa apakah kolom `foto` sudah ada:
+
+```sql
+SHOW COLUMNS FROM sarpras_barang LIKE 'foto';
+```
+
+Jika hasilnya kosong, jalankan
+`sql/202612070001_sarpras_barang_foto.sql` satu kali pada database tujuan yang
+sama. File ini hanya menambahkan kolom nullable dan tidak mengubah data barang
+yang sudah ada. Jangan jalankan ulang jika kolom sudah tersedia. Aplikasi
+memeriksa keberadaan kolom agar halaman inventaris lama tetap dapat dibuka, dan
+akan memberi pesan jika unggahan dicoba sebelum migration diterapkan.
+
+### Kuantitas inventaris aset
+
+Lakukan backup database tujuan, lalu periksa apakah kolom kuantitas sudah tersedia:
+
+```sql
+SHOW COLUMNS FROM sarpras_aset LIKE 'jumlah';
+```
+
+Jika hasilnya kosong, jalankan
+`sql/202612070002_sarpras_aset_jumlah.sql` satu kali. Migration ini menambahkan
+`jumlah` sebagai bilangan bulat positif dengan nilai awal `1`, sehingga setiap
+aset lama tetap terhitung satu. Jika kolom sudah ada, jangan jalankan migration
+ini ulang; pastikan tipenya `INT UNSIGNED`, tidak nullable, dan memiliki default
+`1`. Form inventaris menyimpan beberapa unit pada satu baris dan menolak nilai
+jumlah yang tidak valid.
+
 ```sh
 /Applications/XAMPP/xamppfiles/bin/php -l tests/sarpras/schema_test.php
 /Applications/XAMPP/xamppfiles/bin/php tests/sarpras/schema_test.php
@@ -188,13 +231,14 @@ Jangan menyimpan password pada command yang akan masuk shell history.
 Test membuat fixture minimal untuk tiga PK existing dengan tipe yang telah
 diperiksa, menerapkan SQL, dan menguji keunikan kode, parent wajib/valid,
 nilai kondisi/status, angka/tanggal, RESTRICT, histori, pemetaan SVG, JOIN lokasi,
-dan rollback transaksi. Fixture tidak mengambil data personal dari SASTI.
+agregasi kuantitas dan foto Live, dan rollback transaksi. Fixture tidak
+mengambil data personal dari SASTI.
 Database sementara dibersihkan pada akhir test, termasuk ketika assertion gagal.
 ID akun, GTK, dan sekolah juga dibuat berbeda untuk membuktikan bahwa penanggung
 jawab memakai GTK, sedangkan pemeriksa/petugas/audit memakai akun. Status master
 diuji pada mode permisif dan aktivasi strict mode pada sesi import diuji.
 
-Hasil verifikasi terkini: **170 pemeriksaan skema lulus** dan **167 pemeriksaan
+Hasil verifikasi terkini: **175 pemeriksaan skema lulus** dan **179 pemeriksaan
 integrasi model lulus** di MariaDB lokal 10.4.27; database sementara berhasil
 dibersihkan. Syntax check PHP test juga lulus. Test CRUD/controller belum
 dilakukan pada langkah ini.

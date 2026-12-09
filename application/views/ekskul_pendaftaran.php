@@ -115,16 +115,32 @@
             </div>
             <div class="card-body p-3">
                 <div class="row g-3">
+                    <?php 
+                    $nim_siswa = is_array($siswa) ? ($siswa['nim'] ?? $this->session->userdata('username')) : (is_object($siswa) ? ($siswa->nim ?? $this->session->userdata('username')) : $this->session->userdata('username'));
+                    ?>
                     <?php foreach ($ekskul_terdaftar as $ekskul): ?>
+                        <?php
+                        $is_ketua = (!empty($ekskul->ketua_nis) && $ekskul->ketua_nis == $nim_siswa);
+                        $is_pengurus = ($is_ketua || 
+                                        (!empty($ekskul->wakil_nis) && $ekskul->wakil_nis == $nim_siswa) || 
+                                        (!empty($ekskul->sekretaris_nis) && $ekskul->sekretaris_nis == $nim_siswa) || 
+                                        (!empty($ekskul->bendahara_nis) && $ekskul->bendahara_nis == $nim_siswa) || 
+                                        (isset($ekskul->jabatan_id) && in_array(strtolower(trim($ekskul->jabatan_id)), ['ketua', 'ketua ekskul', 'wakil ketua', 'sekretaris', 'bendahara', 'pengurus'])));
+                        $jabatan_label = $is_ketua ? 'Ketua Ekskul' : (!empty($ekskul->jabatan_id) && $ekskul->jabatan_id != 'Anggota' ? $ekskul->jabatan_id : ($is_pengurus ? 'Pengurus' : 'Anggota'));
+                        ?>
                         <div class="col-12 col-md-6">
-                            <div class="ekskul-terdaftar-card">
+                            <div class="ekskul-terdaftar-card <?= $is_pengurus ? 'border-primary' : '' ?>">
                                 <div class="card-body p-3">
                                     <div class="d-flex justify-content-between align-items-start mb-2">
                                         <h6 class="card-title mb-0 fw-semibold">
                                             <i class="bi bi-star-fill text-warning me-2"></i>
                                             <?= html_escape($ekskul->ekskul_nama) ?>
                                         </h6>
-                                        <span class="badge bg-success">Terdaftar</span>
+                                        <?php if ($is_pengurus): ?>
+                                            <span class="badge bg-warning text-dark"><i class="bi bi-shield-check me-1"></i><?= $jabatan_label ?></span>
+                                        <?php else: ?>
+                                            <span class="badge bg-success">Terdaftar</span>
+                                        <?php endif; ?>
                                     </div>
                                     <?php if (!empty($ekskul->deskripsi)): ?>
                                         <p class="card-text text-muted small mb-2">
@@ -139,9 +155,16 @@
                                             </small>
                                         </p>
                                     <?php endif; ?>
-                                    <button type="button" class="btn btn-danger btn-sm w-100" onclick="hapusPendaftaran(<?= $ekskul->ekskul_id ?>, '<?= html_escape($ekskul->ekskul_nama) ?>')">
-                                        <i class="bi bi-x-circle me-1"></i> Hapus Pendaftaran
-                                    </button>
+                                    <div class="d-flex gap-2">
+                                        <a href="<?= base_url('ekskul/detail/' . $ekskul->ekskul_id) ?>" class="btn <?= $is_pengurus ? 'btn-primary' : 'btn-outline-primary' ?> btn-sm flex-grow-1 fw-semibold">
+                                            <i class="bi <?= $is_pengurus ? 'bi-gear-fill' : 'bi-eye' ?> me-1"></i> <?= $is_pengurus ? 'Kelola Ekskul (' . $jabatan_label . ')' : 'Detail Ekskul' ?>
+                                        </a>
+                                        <?php if (!$is_ketua): ?>
+                                            <button type="button" class="btn btn-outline-danger btn-sm" onclick="hapusPendaftaran(<?= $ekskul->ekskul_id ?>, '<?= html_escape($ekskul->ekskul_nama) ?>')" title="Hapus Pendaftaran">
+                                                <i class="bi bi-x-circle"></i>
+                                            </button>
+                                        <?php endif; ?>
+                                    </div>
                                 </div>
                             </div>
                         </div>

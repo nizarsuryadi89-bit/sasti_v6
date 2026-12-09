@@ -11,37 +11,39 @@ class Surat_model extends CI_Model
     public function get_izin_keluar()
     {
         $bulan = date('Y-m');
-        $this->db->select('*');
+        $this->db->select('tbl_absen.*, tbl_siswa.nama, tbl_siswa.nim, tbl_siswa.foto, tbl_rombel.rombel_nama');
         $this->db->from('tbl_absen');
         $this->db->join('tbl_siswa', 'tbl_siswa.nim = tbl_absen.nis');
         $this->db->join('tbl_rombel', 'tbl_rombel.rombel_id = tbl_siswa.rombel_id');
-        $this->db->like('tanggal_absen', $bulan); // hanya bulan berjalan
-        $this->db->order_by('id', 'DESC');
+        $this->db->like('tbl_absen.tanggal_absen', $bulan); // hanya bulan berjalan
+        $this->db->order_by('tbl_absen.id', 'DESC');
         return $this->db->get();
     }
 
     public function get_izin_keluar_siswa($nim)
     {
         $bulan = date('Y-m');
-        $this->db->select('*');
+        $this->db->select('tbl_absen.*, tbl_siswa.nama, tbl_siswa.nim, tbl_siswa.foto, tbl_rombel.rombel_nama');
         $this->db->from('tbl_absen');
         $this->db->join('tbl_siswa', 'tbl_siswa.nim = tbl_absen.nis');
         $this->db->join('tbl_rombel', 'tbl_rombel.rombel_id = tbl_siswa.rombel_id');
-        $this->db->like('tanggal_absen', $bulan); // hanya bulan berjalan
+        $this->db->like('tbl_absen.tanggal_absen', $bulan); // hanya bulan berjalan
         $this->db->where('tbl_siswa.nim', $nim);
-        $this->db->order_by('id', 'DESC');
+        $this->db->order_by('tbl_absen.id', 'DESC');
         return $this->db->get();
     }
 
     public function get_izin_masuk($nim)
     {
         $bulan = date('Y-m');
-
+        $this->db->select('tbl_absen.*, tbl_siswa.nama, tbl_siswa.nim, tbl_siswa.foto, tbl_rombel.rombel_nama');
+        $this->db->from('tbl_absen');
+        $this->db->join('tbl_siswa', 'tbl_siswa.nim = tbl_absen.nis');
         $this->db->join('tbl_rombel', 'tbl_rombel.rombel_id = tbl_siswa.rombel_id');
-        $this->db->join('tbl_absen', 'tbl_absen.nis = tbl_siswa.nim');
+        $this->db->like('tbl_absen.tanggal_absen', $bulan);
         $this->db->where('tbl_siswa.nim', $nim);
-
-        return $this->db->get('tbl_siswa');
+        $this->db->order_by('tbl_absen.id', 'DESC');
+        return $this->db->get();
     }
 
     public function get_rekap_izin($date = null)
@@ -72,7 +74,7 @@ class Surat_model extends CI_Model
     function get_izin_keluar_siswa_by_nim($nim, $tanggal, $keterangan)
     {
         $hari_ini = date('Y-m-d');
-        $this->db->where('nim', $nim);
+        $this->db->where('nis', $nim);
         $this->db->where('tanggal_absen', $tanggal);
         $this->db->where('keterangan_absen', $keterangan);
         return $this->db->get('tbl_absen')->row_array();

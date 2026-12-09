@@ -81,6 +81,7 @@ class Numerasi_model extends CI_Model {
         $jurnal_list = $this->db->query($sql_jurnal, [$tahun_id])->result();
         
         $jurnal_map = [];
+        $jurnal_observed = [];
         foreach ($jurnal_list as $j) {
             $data = json_decode($j->numerasi, true);
             if ($data && isset($data['perkalian'])) {
@@ -88,7 +89,16 @@ class Numerasi_model extends CI_Model {
                     $jurnal_map[$j->nim] = [];
                 }
                 foreach ($data['perkalian'] as $k => $v) {
-                    if (isset($v['val']) && $v['val'] == 'L') {
+                    // Older journal rows stored this as status_lancar; newer rows store val.
+                    $status = '';
+                    if (is_array($v)) {
+                        $status = !empty($v['val']) ? $v['val'] : ($v['status_lancar'] ?? '');
+                    }
+                    $status = strtoupper((string) $status);
+                    if (in_array($status, ['L', 'C', 'B'], true) && in_array((string) $k, ['2', '3', '4', '5', '6', '7', '8', '9'], true)) {
+                        $jurnal_observed[$j->nim] = true;
+                    }
+                    if ($status === 'L' && in_array((string) $k, ['2', '3', '4', '5', '6', '7', '8', '9'], true)) {
                         $jurnal_map[$j->nim][$k] = true;
                     }
                 }
@@ -97,6 +107,7 @@ class Numerasi_model extends CI_Model {
         
         foreach ($siswa_list as $s) {
             $s->tuntas_count = isset($jurnal_map[$s->nim]) ? count($jurnal_map[$s->nim]) : 0;
+            $s->numerasi_observed = !empty($jurnal_observed[$s->nim]);
         }
         
         return $siswa_list;

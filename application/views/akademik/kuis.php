@@ -372,6 +372,9 @@ foreach ($kuis as $k) {
         <span class="badge rounded-pill bg-white text-warning fw-bold shadow-sm px-3 py-2" style="font-size:0.75rem;"><i class="bi bi-lightning-charge me-1"></i>' . $total_kuis . ' Kuis</span>
         <span class="badge rounded-pill bg-white text-success fw-bold shadow-sm px-3 py-2" style="font-size:0.75rem;"><i class="bi bi-play-circle me-1"></i>' . $active_kuis . ' Aktif</span>
     </div>
+    <a href="' . base_url('akademik/rekap_kuis/' . $jadwal->id) . '" class="btn btn-info text-white rounded-pill fw-bold shadow-sm px-3" style="font-size:0.8rem;">
+        <i class="bi bi-clipboard2-check-fill me-1"></i>Rekap Laporan
+    </a>
     <button class="btn btn-light text-warning rounded-pill fw-bold shadow-sm px-3" data-bs-toggle="modal" data-bs-target="#modalBankKuis" style="font-size:0.8rem;">
         <i class="bi bi-collection-play me-1"></i>Impor Kuis
     </button>
@@ -438,17 +441,18 @@ foreach ($kuis as $k) {
                                     <i class="bi bi-arrow-repeat"></i> Susulan
                                 </span>
                             <?php endif; ?>
+                            <?php if (!empty($k->is_publik)): ?>
+                                <span class="badge bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25 rounded-pill px-2 py-0.5 fw-bold" style="font-size: 0.68rem;">
+                                    <i class="bi bi-globe2 me-1"></i> Publik
+                                </span>
+                            <?php endif; ?>
                         </div>
 
                         <!-- Direct Actions: Preview, Edit, Hapus (Tidak disembunyikan di dropdown) -->
                         <div class="d-flex align-items-center gap-1.5 flex-wrap">
-                            <?php if ($status_class === 'status-active'): ?>
-                                <button type="button" class="btn-action-ghost btn-stop text-danger" onclick="stopKuisNow(<?= $k->id ?>)" title="Hentikan Kuis Sekarang">
-                                    <i class="bi bi-stop-circle-fill"></i> <span>Stop</span>
-                                </button>
-                            <?php else: ?>
-                                <button type="button" class="btn-action-ghost btn-start text-success" onclick="startKuisNow(<?= $k->id ?>)" title="Mulai Kuis Sekarang">
-                                    <i class="bi bi-play-circle-fill"></i> <span>Start</span>
+                            <?php if (!empty($k->is_publik)): ?>
+                                <button type="button" class="btn-action-ghost text-primary fw-bold" onclick="copyPublicLink('<?= site_url('kuis_umum/ikut/' . $k->id) ?>', this)" title="Salin Tautan Kuis untuk Siswa Umum / Eksternal">
+                                    <i class="bi bi-share-fill"></i> <span>Link Publik</span>
                                 </button>
                             <?php endif; ?>
                             <a href="<?= base_url('akademik/preview_kuis/' . $k->id) ?>" target="_blank" class="btn-action-ghost btn-preview" title="Preview Tampilan Siswa">
@@ -462,9 +466,18 @@ foreach ($kuis as $k) {
                                 data-random_opsi="<?= $k->random_opsi ?>"
                                 data-tampilkan_nilai="<?= isset($k->tampilkan_nilai) ? $k->tampilkan_nilai : 0 ?>"
                                 data-require_guru_izin="<?= isset($k->require_guru_izin) ? $k->require_guru_izin : 0 ?>"
+                                data-max_pelanggaran="<?= isset($k->max_pelanggaran) && (int) $k->max_pelanggaran > 0 ? (int) $k->max_pelanggaran : 3 ?>"
+                                data-is_publik="<?= isset($k->is_publik) ? $k->is_publik : 0 ?>"
+                                data-deskripsi_publik="<?= htmlspecialchars($k->deskripsi_publik ?? '', ENT_QUOTES) ?>"
                                 data-limit_soal="<?= isset($k->limit_soal) && $k->limit_soal > 0 ? $k->limit_soal : '' ?>"
                                 data-mulai="<?= date('Y-m-d\TH:i', strtotime($k->waktu_mulai)) ?>"
                                 data-selesai="<?= date('Y-m-d\TH:i', strtotime($k->waktu_selesai)) ?>"
+                                data-is_sesi="<?= isset($k->is_sesi) ? $k->is_sesi : 0 ?>"
+                                data-tipe_sesi="<?= htmlspecialchars($k->tipe_sesi ?? 'none', ENT_QUOTES) ?>"
+                                data-sesi_aktif="<?= htmlspecialchars($k->sesi_aktif ?? '1', ENT_QUOTES) ?>"
+                                data-token_sesi_2="<?= htmlspecialchars((string) ($k->token_sesi_2 ?? ''), ENT_QUOTES) ?>"
+                                data-is_komposisi_soal="<?= isset($k->is_komposisi_soal) ? $k->is_komposisi_soal : 0 ?>"
+                                data-komposisi_soal="<?= htmlspecialchars($k->komposisi_soal ?? '', ENT_QUOTES) ?>"
                                 title="Edit Pengaturan Kuis">
                                 <i class="bi bi-pencil-square text-primary"></i> <span>Edit</span>
                             </button>
@@ -479,6 +492,50 @@ foreach ($kuis as $k) {
                         <h5 class="fw-bold text-dark mb-1 lh-sm" style="font-size: 1.05rem; letter-spacing: -0.2px;">
                             <?= htmlspecialchars($k->judul) ?>
                         </h5>
+                        <?php $lapor_walikelas = !isset($k->lapor_walikelas) || (int) $k->lapor_walikelas === 1; ?>
+                        <div class="mb-2">
+                            <button type="button" class="btn btn-sm rounded-pill js-toggle-tagihan <?= $lapor_walikelas ? 'btn-outline-success' : 'btn-outline-secondary' ?>"
+                                data-id="<?= (int) $k->id ?>" data-active="<?= $lapor_walikelas ? '1' : '0' ?>"
+                                title="Tentukan apakah kuis ini dihitung sebagai tagihan pada rekap wali kelas">
+                                <i class="bi <?= $lapor_walikelas ? 'bi-check-circle-fill' : 'bi-dash-circle' ?> me-1"></i>
+                                <span><?= $lapor_walikelas ? 'Tagihan wali kelas: Aktif' : 'Tagihan wali kelas: Nonaktif' ?></span>
+                            </button>
+                        </div>
+
+                        <!-- Fitur Badge & Quick Switcher 2 Sesi -->
+                        <?php if (!empty($k->is_sesi) && !empty($k->tipe_sesi) && $k->tipe_sesi !== 'none'): 
+                            $sesi_label = ($k->tipe_sesi === 'ganjil_genap') ? 'Ganjil / Genap' : 'Kecil / Besar';
+                            $sesi_btn_class = 'btn-outline-primary';
+                            $sesi_aktif_text = '🟢 Sesi 1 Aktif';
+                            if ($k->sesi_aktif === '2') {
+                                $sesi_btn_class = 'btn-outline-warning text-dark';
+                                $sesi_aktif_text = '🟡 Sesi 2 Aktif';
+                            } elseif ($k->sesi_aktif === 'all') {
+                                $sesi_btn_class = 'btn-outline-success';
+                                $sesi_aktif_text = '🔵 Semua Sesi Buka';
+                            }
+                        ?>
+                            <div class="mb-2 d-flex align-items-center gap-1.5 flex-wrap">
+                                <span class="badge rounded-pill px-2.5 py-1 fw-bold" style="background: #fdf4ff; color: #86198f; border: 1px solid #f0abfc; font-size: 0.72rem;">
+                                    <i class="bi bi-people-fill me-1"></i>2 Sesi: <?= $sesi_label ?>
+                                </span>
+
+                                <!-- Quick Switcher Dropdown -->
+                                <div class="dropdown d-inline-block">
+                                    <button class="btn btn-xs rounded-pill px-2.5 py-1 fw-bold dropdown-toggle d-inline-flex align-items-center gap-1 <?= $sesi_btn_class ?>" type="button" data-bs-toggle="dropdown" aria-expanded="false" id="btnSesiDropdown_<?= $k->id ?>" style="font-size: 0.72rem;">
+                                        <i class="bi bi-broadcast"></i>
+                                        <span id="labelSesiText_<?= $k->id ?>"><?= $sesi_aktif_text ?></span>
+                                    </button>
+                                    <ul class="dropdown-menu dropdown-menu-end shadow-sm" style="font-size: 0.78rem;">
+                                        <li><h6 class="dropdown-header small text-uppercase">Pilih Sesi Ujian:</h6></li>
+                                        <li><a class="dropdown-item fw-semibold text-primary" href="javascript:void(0)" onclick="quickSwitchSesi(<?= $k->id ?>, '1')"><i class="bi bi-check2 <?= $k->sesi_aktif === '1' ? '' : 'invisible' ?> me-1" id="checkSesi1_<?= $k->id ?>"></i>🟢 Aktifkan Sesi 1</a></li>
+                                        <li><a class="dropdown-item fw-semibold text-warning-emphasis" href="javascript:void(0)" onclick="quickSwitchSesi(<?= $k->id ?>, '2')"><i class="bi bi-check2 <?= $k->sesi_aktif === '2' ? '' : 'invisible' ?> me-1" id="checkSesi2_<?= $k->id ?>"></i>🟡 Aktifkan Sesi 2</a></li>
+                                        <li><hr class="dropdown-divider"></li>
+                                        <li><a class="dropdown-item fw-semibold text-success" href="javascript:void(0)" onclick="quickSwitchSesi(<?= $k->id ?>, 'all')"><i class="bi bi-check2 <?= $k->sesi_aktif === 'all' ? '' : 'invisible' ?> me-1" id="checkSesiAll_<?= $k->id ?>"></i>🔵 Buka Kedua Sesi</a></li>
+                                    </ul>
+                                </div>
+                            </div>
+                        <?php endif; ?>
                         
                         <?php if ($is_susulan): ?>
                             <div class="text-muted mb-2 d-flex align-items-center gap-2" style="font-size:0.75rem;">
@@ -488,6 +545,18 @@ foreach ($kuis as $k) {
                                 </span>
                             </div>
                         <?php endif; ?>
+
+                        <!-- Badge Kuota Komposisi Soal -->
+                        <?php if (!empty($k->is_komposisi_soal) && !empty($k->komposisi_soal)): 
+                            $komposisi_label = $this->Kuis_model->format_komposisi_label($k->komposisi_soal);
+                            if (!empty($komposisi_label)):
+                        ?>
+                            <div class="mb-2">
+                                <span class="badge rounded-pill px-2.5 py-1 fw-bold" style="background: #eef2ff; color: #4338ca; border: 1px solid #c7d2fe; font-size: 0.72rem;" title="Komposisi Soal Ujian">
+                                    <i class="bi bi-pie-chart-fill me-1"></i>Kuota: <?= htmlspecialchars($komposisi_label) ?>
+                                </span>
+                            </div>
+                        <?php endif; endif; ?>
 
                         <div class="text-muted small mb-3" style="font-size: 0.8rem; line-height: 1.45; min-height: 2.5rem; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">
                             <?= !empty($k->deskripsi) ? htmlspecialchars($k->deskripsi) : '<span class="opacity-50 fst-italic">Tidak ada keterangan kuis.</span>' ?>
@@ -522,10 +591,31 @@ foreach ($kuis as $k) {
                                         <span class="val-selesai time-val"><?= date('d M Y, H:i', strtotime($k->waktu_selesai)) ?></span>
                                     </div>
                                 </div>
+
+                                <!-- Tombol Besar Mulai / Selesai Kuis -->
+                                <div class="mt-2 pt-2 border-top d-flex gap-2">
+                                    <?php if ($status_class === 'status-active'): ?>
+                                        <button type="button" class="btn btn-danger btn-sm w-100 rounded-3 fw-bold py-2 shadow-sm d-flex align-items-center justify-content-center gap-2" onclick="stopKuisNow(<?= $k->id ?>)" style="font-size: 0.85rem;">
+                                            <i class="bi bi-stop-circle-fill fs-5"></i>
+                                            <span>Selesaikan Kuis</span>
+                                        </button>
+                                    <?php else: ?>
+                                        <button type="button" class="btn btn-success btn-sm w-100 rounded-3 fw-bold py-2 shadow-sm d-flex align-items-center justify-content-center gap-2" onclick="startKuisNow(<?= $k->id ?>)" style="font-size: 0.85rem;">
+                                            <i class="bi bi-play-circle-fill fs-5"></i>
+                                            <span>Mulai Kuis Sekarang</span>
+                                        </button>
+                                    <?php endif; ?>
+                                </div>
                             </div>
 
                             <!-- Inline Edit Form (Hidden by default) -->
                             <div class="time-edit-wrapper d-none w-100" id="time_edit_<?= $k->id ?>">
+                                <div class="d-flex flex-wrap gap-1 mb-2">
+                                    <button type="button" class="btn btn-xs btn-outline-primary rounded-pill px-2 py-0 fw-semibold" onclick="quickPresetTime(<?= $k->id ?>, 0, <?= (int) $k->durasi_menit ?: 30 ?>)" style="font-size: 0.68rem;">Mulai Sekarang</button>
+                                    <button type="button" class="btn btn-xs btn-outline-success rounded-pill px-2 py-0 fw-semibold" onclick="quickExtendTime(<?= $k->id ?>, 15)" style="font-size: 0.68rem;">+15 Mnt</button>
+                                    <button type="button" class="btn btn-xs btn-outline-success rounded-pill px-2 py-0 fw-semibold" onclick="quickExtendTime(<?= $k->id ?>, 30)" style="font-size: 0.68rem;">+30 Mnt</button>
+                                    <button type="button" class="btn btn-xs btn-outline-success rounded-pill px-2 py-0 fw-semibold" onclick="quickExtendTime(<?= $k->id ?>, 60)" style="font-size: 0.68rem;">+60 Mnt</button>
+                                </div>
                                 <div class="mb-2">
                                     <label class="d-block text-start text-success fw-bold mb-1" style="font-size:0.7rem;">Waktu Mulai:</label>
                                     <input type="datetime-local" class="form-control form-control-sm py-1 px-2 font-monospace" id="input_mulai_<?= $k->id ?>" value="<?= date('Y-m-d\TH:i', strtotime($k->waktu_mulai)) ?>" style="font-size: 0.75rem;">
@@ -548,8 +638,21 @@ foreach ($kuis as $k) {
 
                     <!-- Card Footer (Token & Action Buttons) -->
                     <div class="p-3 bg-white border-top mt-auto d-flex justify-content-between align-items-center" style="border-radius: 0 0 20px 20px; border-color: #f1f5f9 !important;">
-                        <div>
-                            <?php if (!empty($k->token)): ?>
+                        <div class="d-flex align-items-center gap-1.5 flex-wrap">
+                            <?php if (!empty($k->is_sesi) && !empty($k->token_sesi_2)): ?>
+                                <div class="token-chip" onclick="copyToken('<?= htmlspecialchars($k->token, ENT_QUOTES) ?>', this)" title="Klik untuk menyalin token Sesi 1">
+                                    <i class="bi bi-key-fill text-primary" style="font-size: 0.8rem;"></i>
+                                    <span class="token-lbl">SESI 1:</span>
+                                    <span class="token-code"><?= htmlspecialchars((string) $k->token) ?></span>
+                                    <i class="bi bi-copy text-muted opacity-75 ms-1" style="font-size: 0.65rem;"></i>
+                                </div>
+                                <div class="token-chip" onclick="copyToken('<?= htmlspecialchars($k->token_sesi_2, ENT_QUOTES) ?>', this)" title="Klik untuk menyalin token Sesi 2">
+                                    <i class="bi bi-key-fill text-warning" style="font-size: 0.8rem;"></i>
+                                    <span class="token-lbl">SESI 2:</span>
+                                    <span class="token-code"><?= htmlspecialchars((string) $k->token_sesi_2) ?></span>
+                                    <i class="bi bi-copy text-muted opacity-75 ms-1" style="font-size: 0.65rem;"></i>
+                                </div>
+                            <?php elseif (!empty($k->token)): ?>
                                 <div class="token-chip" onclick="copyToken('<?= htmlspecialchars($k->token, ENT_QUOTES) ?>', this)" title="Klik untuk menyalin token">
                                     <i class="bi bi-key-fill text-warning" style="font-size: 0.8rem;"></i>
                                     <span class="token-lbl">TOKEN:</span>
@@ -569,6 +672,9 @@ foreach ($kuis as $k) {
                             </a>
                             <a href="<?= base_url('akademik/lihat_hasil_kuis/' . $k->id) ?>" class="btn-quiz-pill btn btn-outline-primary bg-white shadow-xs">
                                 <i class="bi bi-graph-up text-primary"></i> Hasil
+                            </a>
+                            <a href="<?= base_url('akademik/cetak_lembar_soal/' . $k->id) ?>" target="_blank" class="btn btn-sm btn-outline-secondary rounded-circle d-flex align-items-center justify-content-center p-0 shadow-xs" style="width: 34px; height: 34px;" title="Cetak Naskah Soal Ujian Kertas (Darurat / Listrik Mati / Tanpa Jaringan)">
+                                <i class="bi bi-printer"></i>
                             </a>
                         </div>
                     </div>
@@ -629,8 +735,102 @@ foreach ($kuis as $k) {
                                 </div>
                                 <div class="col-6">
                                     <label class="form-label fw-bold small text-muted text-uppercase" style="font-size: 0.72rem;">Limit Soal (Opsional)</label>
-                                    <input type="number" name="limit_soal" class="form-control border-0 bg-light py-2 rounded-3"
+                                    <input type="number" name="limit_soal" id="add_limit_soal" class="form-control border-0 bg-light py-2 rounded-3"
                                         placeholder="Semua">
+                                </div>
+                            </div>
+
+                            <!-- Fitur Komposisi / Kuota Soal per Tipe (PG, MCMA, dll) -->
+                            <div class="p-3 rounded-3 border mb-3" style="background: #f8fafc; border-color: #cbd5e1 !important;">
+                                <div class="form-check form-switch d-flex align-items-center justify-content-between p-0 mb-0">
+                                    <div>
+                                        <label class="form-check-label fw-bold mb-0 small text-dark" for="add_is_komposisi_soal" style="font-size: 0.78rem;">
+                                            <i class="bi bi-pie-chart-fill text-primary me-1"></i> Atur Kuota per Tipe Soal (Kebutuhan Ujian)
+                                        </label>
+                                        <div class="text-muted" style="font-size: 0.67rem;">Ambil acak sebagian soal sesuai tipe (misal: 30 PG &amp; 5 MCMA)</div>
+                                    </div>
+                                    <input class="form-check-input ms-0" type="checkbox" name="is_komposisi_soal" value="1" id="add_is_komposisi_soal" onchange="toggleKomposisiFields('add')">
+                                </div>
+
+                                <div id="add_komposisi_container" class="mt-2.5 pt-2 border-top d-none">
+                                    <div class="row g-2">
+                                        <!-- Pilihan Ganda (PG) -->
+                                        <div class="col-6">
+                                            <label class="form-label fw-semibold small text-muted mb-0.5 d-flex justify-content-between" style="font-size: 0.68rem;">
+                                                <span>🔘 Pilihan Ganda (PG)</span>
+                                                <span class="text-primary fw-bold" id="add_avail_pg">Tersedia: 0</span>
+                                            </label>
+                                            <div class="input-group input-group-sm">
+                                                <input type="number" name="komposisi_pg" id="add_komposisi_pg" class="form-control border-0 bg-white fw-bold py-1.5" placeholder="0" min="0" oninput="calcKomposisiTotal('add')">
+                                                <span class="input-group-text border-0 bg-white text-muted small" style="font-size: 0.7rem;">Soal</span>
+                                            </div>
+                                        </div>
+
+                                        <!-- Ganda Kompleks (MCMA / Ceklis) -->
+                                        <div class="col-6">
+                                            <label class="form-label fw-semibold small text-muted mb-0.5 d-flex justify-content-between" style="font-size: 0.68rem;">
+                                                <span>☑️ MCMA / Ceklis</span>
+                                                <span class="text-primary fw-bold" id="add_avail_ceklis">Tersedia: 0</span>
+                                            </label>
+                                            <div class="input-group input-group-sm">
+                                                <input type="number" name="komposisi_ceklis" id="add_komposisi_ceklis" class="form-control border-0 bg-white fw-bold py-1.5" placeholder="0" min="0" oninput="calcKomposisiTotal('add')">
+                                                <span class="input-group-text border-0 bg-white text-muted small" style="font-size: 0.7rem;">Soal</span>
+                                            </div>
+                                        </div>
+
+                                        <!-- Menjodohkan (Matching) -->
+                                        <div class="col-6">
+                                            <label class="form-label fw-semibold small text-muted mb-0.5 d-flex justify-content-between" style="font-size: 0.68rem;">
+                                                <span>🔄 Menjodohkan</span>
+                                                <span class="text-muted" id="add_avail_matching">Tersedia: 0</span>
+                                            </label>
+                                            <div class="input-group input-group-sm">
+                                                <input type="number" name="komposisi_matching" id="add_komposisi_matching" class="form-control border-0 bg-white fw-bold py-1.5" placeholder="0" min="0" oninput="calcKomposisiTotal('add')">
+                                                <span class="input-group-text border-0 bg-white text-muted small" style="font-size: 0.7rem;">Soal</span>
+                                            </div>
+                                        </div>
+
+                                        <!-- Benar / Salah -->
+                                        <div class="col-6">
+                                            <label class="form-label fw-semibold small text-muted mb-0.5 d-flex justify-content-between" style="font-size: 0.68rem;">
+                                                <span>⚖️ Benar / Salah</span>
+                                                <span class="text-muted" id="add_avail_benar_salah">Tersedia: 0</span>
+                                            </label>
+                                            <div class="input-group input-group-sm">
+                                                <input type="number" name="komposisi_benar_salah" id="add_komposisi_benar_salah" class="form-control border-0 bg-white fw-bold py-1.5" placeholder="0" min="0" oninput="calcKomposisiTotal('add')">
+                                                <span class="input-group-text border-0 bg-white text-muted small" style="font-size: 0.7rem;">Soal</span>
+                                            </div>
+                                        </div>
+
+                                        <!-- Isian Singkat -->
+                                        <div class="col-6">
+                                            <label class="form-label fw-semibold small text-muted mb-0.5 d-flex justify-content-between" style="font-size: 0.68rem;">
+                                                <span>✏️ Isian Singkat</span>
+                                                <span class="text-muted" id="add_avail_isian">Tersedia: 0</span>
+                                            </label>
+                                            <div class="input-group input-group-sm">
+                                                <input type="number" name="komposisi_isian" id="add_komposisi_isian" class="form-control border-0 bg-white fw-bold py-1.5" placeholder="0" min="0" oninput="calcKomposisiTotal('add')">
+                                                <span class="input-group-text border-0 bg-white text-muted small" style="font-size: 0.7rem;">Soal</span>
+                                            </div>
+                                        </div>
+
+                                        <!-- Essai / Uraian -->
+                                        <div class="col-6">
+                                            <label class="form-label fw-semibold small text-muted mb-0.5 d-flex justify-content-between" style="font-size: 0.68rem;">
+                                                <span>📝 Essai / Uraian</span>
+                                                <span class="text-muted" id="add_avail_essai">Tersedia: 0</span>
+                                            </label>
+                                            <div class="input-group input-group-sm">
+                                                <input type="number" name="komposisi_essai" id="add_komposisi_essai" class="form-control border-0 bg-white fw-bold py-1.5" placeholder="0" min="0" oninput="calcKomposisiTotal('add')">
+                                                <span class="input-group-text border-0 bg-white text-muted small" style="font-size: 0.7rem;">Soal</span>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <div class="mt-2.5 p-2 rounded-2 bg-primary bg-opacity-10 d-flex align-items-center justify-content-between border border-primary-subtle" style="font-size: 0.72rem;">
+                                        <span class="fw-bold text-primary"><i class="bi bi-info-circle me-1"></i>Total Soal Ujian Terpilih:</span>
+                                        <span class="badge bg-primary text-white" id="add_komposisi_total_badge">0 Soal</span>
+                                    </div>
                                 </div>
                             </div>
 
@@ -679,12 +879,112 @@ foreach ($kuis as $k) {
                                         id="add_tampilkan_nilai" checked>
                                 </div>
 
-                                <div class="form-check form-switch bg-light px-3 py-2 rounded-3 d-flex align-items-center justify-content-between">
-                                    <label class="form-check-label fw-semibold text-dark mb-0 small" for="add_require_guru_izin">
-                                        <i class="bi bi-shield-lock me-1 text-warning"></i> Butuh Izin Guru (Jika Dibanned)
-                                    </label>
-                                    <input class="form-check-input ms-0" type="checkbox" name="require_guru_izin" value="1"
-                                        id="add_require_guru_izin">
+                                <div class="bg-light px-3 py-2 rounded-3">
+                                    <div class="form-check form-switch d-flex align-items-center justify-content-between p-0 mb-0">
+                                        <label class="form-check-label fw-semibold text-dark mb-0 small" for="add_require_guru_izin">
+                                            <i class="bi bi-shield-lock me-1 text-warning"></i> Butuh Izin Guru (Jika Dibanned)
+                                        </label>
+                                        <input class="form-check-input ms-0" type="checkbox" name="require_guru_izin" value="1"
+                                            id="add_require_guru_izin">
+                                    </div>
+                                    <div class="mt-2 pt-2 border-top d-flex align-items-center justify-content-between gap-2">
+                                        <label class="small text-muted fw-semibold mb-0" for="add_max_pelanggaran">Batas Pelanggaran (Banned):</label>
+                                        <select name="max_pelanggaran" id="add_max_pelanggaran" class="form-select form-select-sm border-0 bg-white fw-bold w-auto">
+                                            <option value="1">1x (Langsung Banned)</option>
+                                            <option value="2">2x Pelanggaran</option>
+                                            <option value="3" selected>3x Pelanggaran</option>
+                                        </select>
+                                    </div>
+                                </div>
+
+                                <div class="form-check form-switch bg-primary bg-opacity-10 px-3 py-2 rounded-3 border border-primary border-opacity-25 d-flex align-items-center justify-content-between">
+                                    <div>
+                                        <label class="form-check-label fw-bold text-primary mb-0 small" for="add_is_publik">
+                                            <i class="bi bi-globe2 me-1"></i> Buka untuk Siswa Umum / Eksternal
+                                        </label>
+                                        <div class="text-muted" style="font-size: 0.68rem;">Peserta luar sekolah dapat mendaftar mandiri</div>
+                                    </div>
+                                    <input class="form-check-input ms-0" type="checkbox" name="is_publik" value="1"
+                                        id="add_is_publik">
+                                </div>
+
+                                <!-- Fitur Pembagian 2 Sesi Ujian (50% Siswa) -->
+                                <div class="p-3 rounded-3 border" style="background: #fdf4ff; border-color: #f0abfc !important;">
+                                    <div class="form-check form-switch d-flex align-items-center justify-content-between p-0 mb-0">
+                                        <div>
+                                            <label class="form-check-label fw-bold mb-0 small" for="add_is_sesi" style="color: #86198f;">
+                                                <i class="bi bi-people-fill me-1"></i> Bagi Menjadi 2 Sesi (50% Siswa)
+                                            </label>
+                                            <div class="text-muted" style="font-size: 0.68rem;">Siswa dibagi 50% berdasarkan nomor urut absen kelas</div>
+                                        </div>
+                                        <input class="form-check-input ms-0" type="checkbox" name="is_sesi" value="1" id="add_is_sesi" onchange="toggleSesiFields('add')">
+                                    </div>
+
+                                    <div id="add_sesi_container" class="mt-2.5 pt-2 border-top border-purple border-opacity-25 d-none">
+                                        <!-- Metode Pembagian -->
+                                        <div class="mb-2">
+                                            <label class="form-label fw-bold small text-uppercase text-muted mb-1" style="font-size: 0.68rem;">Pilihan Pembagian:</label>
+                                            <div class="d-flex gap-2">
+                                                <div class="form-check form-check-inline bg-white px-2.5 py-1.5 rounded-2 border flex-fill mb-0">
+                                                    <input class="form-check-input" type="radio" name="tipe_sesi" id="add_tipe_ganjil_genap" value="ganjil_genap" checked onchange="previewSesiRoster('add')">
+                                                    <label class="form-check-label small fw-semibold text-dark" for="add_tipe_ganjil_genap" style="font-size: 0.72rem;">
+                                                        <span class="d-block fw-bold text-primary">Ganjil / Genap</span>
+                                                        <span class="text-muted extra-small">Sesi 1: Ganjil &bull; Sesi 2: Genap</span>
+                                                    </label>
+                                                </div>
+                                                <div class="form-check form-check-inline bg-white px-2.5 py-1.5 rounded-2 border flex-fill mb-0">
+                                                    <input class="form-check-input" type="radio" name="tipe_sesi" id="add_tipe_besar_kecil" value="besar_kecil" onchange="previewSesiRoster('add')">
+                                                    <label class="form-check-label small fw-semibold text-dark" for="add_tipe_besar_kecil" style="font-size: 0.72rem;">
+                                                        <span class="d-block fw-bold text-success">Kecil / Besar</span>
+                                                        <span class="text-muted extra-small">Sesi 1: 1-50% &bull; Sesi 2: 51-100%</span>
+                                                    </label>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <!-- Sesi Aktif Saat Ini -->
+                                        <div class="mb-2">
+                                            <label class="form-label fw-bold small text-uppercase text-muted mb-1" style="font-size: 0.68rem;">Sesi Yang Boleh Masuk:</label>
+                                            <div class="btn-group w-100 btn-group-sm" role="group">
+                                                <input type="radio" class="btn-check" name="sesi_aktif" id="add_sesi_aktif_1" value="1" checked>
+                                                <label class="btn btn-outline-primary fw-bold" for="add_sesi_aktif_1" style="font-size: 0.73rem;">🟢 Sesi 1 Saja</label>
+
+                                                <input type="radio" class="btn-check" name="sesi_aktif" id="add_sesi_aktif_2" value="2">
+                                                <label class="btn btn-outline-warning fw-bold text-dark" for="add_sesi_aktif_2" style="font-size: 0.73rem;">🟡 Sesi 2 Saja</label>
+
+                                                <input type="radio" class="btn-check" name="sesi_aktif" id="add_sesi_aktif_all" value="all">
+                                                <label class="btn btn-outline-success fw-bold" for="add_sesi_aktif_all" style="font-size: 0.73rem;">🔵 Buka Semua</label>
+                                            </div>
+                                        </div>
+
+                                        <!-- Token Sesi 2 Opsional -->
+                                        <div class="mb-2">
+                                            <label class="form-label fw-bold small text-muted text-uppercase mb-1" style="font-size: 0.68rem;">Token Sesi 2 (Opsional):</label>
+                                            <input type="text" name="token_sesi_2" id="add_token_sesi_2" class="form-control form-control-sm border-0 bg-white font-monospace text-uppercase" placeholder="Kosongkan jika sama dengan token utama" maxlength="10">
+                                        </div>
+
+                                        <!-- Preview Roster Box -->
+                                        <div class="bg-white p-2 rounded-2 border" id="add_sesi_preview_box" style="font-size: 0.72rem;">
+                                            <div class="d-flex align-items-center justify-content-between mb-1">
+                                                <span class="fw-bold text-dark"><i class="bi bi-eye me-1"></i> Daftar Siswa per Sesi:</span>
+                                                <span class="badge bg-light text-muted border" id="add_sesi_total_siswa">Memuat...</span>
+                                            </div>
+                                            <div class="row g-1">
+                                                <div class="col-6">
+                                                    <div class="p-1.5 rounded border border-primary-subtle bg-primary bg-opacity-10">
+                                                        <strong class="text-primary d-block mb-1" id="add_label_sesi_1">Sesi 1</strong>
+                                                        <div class="overflow-auto text-muted" id="add_list_sesi_1" style="max-height: 90px; font-size: 0.67rem; line-height: 1.35;">-</div>
+                                                    </div>
+                                                </div>
+                                                <div class="col-6">
+                                                    <div class="p-1.5 rounded border border-warning-subtle bg-warning bg-opacity-10">
+                                                        <strong class="text-warning-emphasis d-block mb-1" id="add_label_sesi_2">Sesi 2</strong>
+                                                        <div class="overflow-auto text-muted" id="add_list_sesi_2" style="max-height: 90px; font-size: 0.67rem; line-height: 1.35;">-</div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
                                 </div>
                             </div>
 
@@ -865,6 +1165,100 @@ foreach ($kuis as $k) {
                                 </div>
                             </div>
 
+                            <!-- Fitur Komposisi / Kuota Soal per Tipe (PG, MCMA, dll) -->
+                            <div class="p-3 rounded-3 border mb-3" style="background: #f8fafc; border-color: #cbd5e1 !important;">
+                                <div class="form-check form-switch d-flex align-items-center justify-content-between p-0 mb-0">
+                                    <div>
+                                        <label class="form-check-label fw-bold mb-0 small text-dark" for="edit_is_komposisi_soal" style="font-size: 0.78rem;">
+                                            <i class="bi bi-pie-chart-fill text-primary me-1"></i> Atur Kuota per Tipe Soal (Kebutuhan Ujian)
+                                        </label>
+                                        <div class="text-muted" style="font-size: 0.67rem;">Ambil acak sebagian soal sesuai tipe (misal: 30 PG &amp; 5 MCMA)</div>
+                                    </div>
+                                    <input class="form-check-input ms-0" type="checkbox" name="is_komposisi_soal" value="1" id="edit_is_komposisi_soal" onchange="toggleKomposisiFields('edit')">
+                                </div>
+
+                                <div id="edit_komposisi_container" class="mt-2.5 pt-2 border-top d-none">
+                                    <div class="row g-2">
+                                        <!-- Pilihan Ganda (PG) -->
+                                        <div class="col-6">
+                                            <label class="form-label fw-semibold small text-muted mb-0.5 d-flex justify-content-between" style="font-size: 0.68rem;">
+                                                <span>🔘 Pilihan Ganda (PG)</span>
+                                                <span class="text-primary fw-bold" id="edit_avail_pg">Tersedia: 0</span>
+                                            </label>
+                                            <div class="input-group input-group-sm">
+                                                <input type="number" name="komposisi_pg" id="edit_komposisi_pg" class="form-control border-0 bg-white fw-bold py-1.5" placeholder="0" min="0" oninput="calcKomposisiTotal('edit')">
+                                                <span class="input-group-text border-0 bg-white text-muted small" style="font-size: 0.7rem;">Soal</span>
+                                            </div>
+                                        </div>
+
+                                        <!-- Ganda Kompleks (MCMA / Ceklis) -->
+                                        <div class="col-6">
+                                            <label class="form-label fw-semibold small text-muted mb-0.5 d-flex justify-content-between" style="font-size: 0.68rem;">
+                                                <span>☑️ MCMA / Ceklis</span>
+                                                <span class="text-primary fw-bold" id="edit_avail_ceklis">Tersedia: 0</span>
+                                            </label>
+                                            <div class="input-group input-group-sm">
+                                                <input type="number" name="komposisi_ceklis" id="edit_komposisi_ceklis" class="form-control border-0 bg-white fw-bold py-1.5" placeholder="0" min="0" oninput="calcKomposisiTotal('edit')">
+                                                <span class="input-group-text border-0 bg-white text-muted small" style="font-size: 0.7rem;">Soal</span>
+                                            </div>
+                                        </div>
+
+                                        <!-- Menjodohkan (Matching) -->
+                                        <div class="col-6">
+                                            <label class="form-label fw-semibold small text-muted mb-0.5 d-flex justify-content-between" style="font-size: 0.68rem;">
+                                                <span>🔄 Menjodohkan</span>
+                                                <span class="text-muted" id="edit_avail_matching">Tersedia: 0</span>
+                                            </label>
+                                            <div class="input-group input-group-sm">
+                                                <input type="number" name="komposisi_matching" id="edit_komposisi_matching" class="form-control border-0 bg-white fw-bold py-1.5" placeholder="0" min="0" oninput="calcKomposisiTotal('edit')">
+                                                <span class="input-group-text border-0 bg-white text-muted small" style="font-size: 0.7rem;">Soal</span>
+                                            </div>
+                                        </div>
+
+                                        <!-- Benar / Salah -->
+                                        <div class="col-6">
+                                            <label class="form-label fw-semibold small text-muted mb-0.5 d-flex justify-content-between" style="font-size: 0.68rem;">
+                                                <span>⚖️ Benar / Salah</span>
+                                                <span class="text-muted" id="edit_avail_benar_salah">Tersedia: 0</span>
+                                            </label>
+                                            <div class="input-group input-group-sm">
+                                                <input type="number" name="komposisi_benar_salah" id="edit_komposisi_benar_salah" class="form-control border-0 bg-white fw-bold py-1.5" placeholder="0" min="0" oninput="calcKomposisiTotal('edit')">
+                                                <span class="input-group-text border-0 bg-white text-muted small" style="font-size: 0.7rem;">Soal</span>
+                                            </div>
+                                        </div>
+
+                                        <!-- Isian Singkat -->
+                                        <div class="col-6">
+                                            <label class="form-label fw-semibold small text-muted mb-0.5 d-flex justify-content-between" style="font-size: 0.68rem;">
+                                                <span>✏️ Isian Singkat</span>
+                                                <span class="text-muted" id="edit_avail_isian">Tersedia: 0</span>
+                                            </label>
+                                            <div class="input-group input-group-sm">
+                                                <input type="number" name="komposisi_isian" id="edit_komposisi_isian" class="form-control border-0 bg-white fw-bold py-1.5" placeholder="0" min="0" oninput="calcKomposisiTotal('edit')">
+                                                <span class="input-group-text border-0 bg-white text-muted small" style="font-size: 0.7rem;">Soal</span>
+                                            </div>
+                                        </div>
+
+                                        <!-- Essai / Uraian -->
+                                        <div class="col-6">
+                                            <label class="form-label fw-semibold small text-muted mb-0.5 d-flex justify-content-between" style="font-size: 0.68rem;">
+                                                <span>📝 Essai / Uraian</span>
+                                                <span class="text-muted" id="edit_avail_essai">Tersedia: 0</span>
+                                            </label>
+                                            <div class="input-group input-group-sm">
+                                                <input type="number" name="komposisi_essai" id="edit_komposisi_essai" class="form-control border-0 bg-white fw-bold py-1.5" placeholder="0" min="0" oninput="calcKomposisiTotal('edit')">
+                                                <span class="input-group-text border-0 bg-white text-muted small" style="font-size: 0.7rem;">Soal</span>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <div class="mt-2.5 p-2 rounded-2 bg-primary bg-opacity-10 d-flex align-items-center justify-content-between border border-primary-subtle" style="font-size: 0.72rem;">
+                                        <span class="fw-bold text-primary"><i class="bi bi-info-circle me-1"></i>Total Soal Ujian Terpilih:</span>
+                                        <span class="badge bg-primary text-white" id="edit_komposisi_total_badge">0 Soal</span>
+                                    </div>
+                                </div>
+                            </div>
+
                             <div class="row g-2">
                                 <div class="col-12 col-sm-6">
                                     <label class="form-label fw-bold small text-muted text-uppercase" style="font-size: 0.72rem;">Waktu Mulai <span class="text-danger">*</span></label>
@@ -911,12 +1305,116 @@ foreach ($kuis as $k) {
                                         id="edit_tampilkan_nilai">
                                 </div>
 
-                                <div class="form-check form-switch bg-light px-3 py-2 rounded-3 d-flex align-items-center justify-content-between">
-                                    <label class="form-check-label fw-semibold text-dark mb-0 small" for="edit_require_guru_izin">
-                                        <i class="bi bi-shield-lock me-1 text-warning"></i> Butuh Izin Guru (Jika Dibanned)
-                                    </label>
-                                    <input class="form-check-input ms-0" type="checkbox" name="require_guru_izin" value="1"
-                                        id="edit_require_guru_izin">
+                                <div class="bg-light px-3 py-2 rounded-3">
+                                    <div class="form-check form-switch d-flex align-items-center justify-content-between p-0 mb-0">
+                                        <label class="form-check-label fw-semibold text-dark mb-0 small" for="edit_require_guru_izin">
+                                            <i class="bi bi-shield-lock me-1 text-warning"></i> Butuh Izin Guru (Jika Dibanned)
+                                        </label>
+                                        <input class="form-check-input ms-0" type="checkbox" name="require_guru_izin" value="1"
+                                            id="edit_require_guru_izin">
+                                    </div>
+                                    <div class="mt-2 pt-2 border-top d-flex align-items-center justify-content-between gap-2">
+                                        <label class="small text-muted fw-semibold mb-0" for="edit_max_pelanggaran">Batas Pelanggaran (Banned):</label>
+                                        <select name="max_pelanggaran" id="edit_max_pelanggaran" class="form-select form-select-sm border-0 bg-white fw-bold w-auto">
+                                            <option value="1">1x (Langsung Banned)</option>
+                                            <option value="2">2x Pelanggaran</option>
+                                            <option value="3">3x Pelanggaran</option>
+                                        </select>
+                                    </div>
+                                </div>
+
+                                <div class="form-check form-switch bg-primary bg-opacity-10 px-3 py-2 rounded-3 border border-primary border-opacity-25 d-flex align-items-center justify-content-between">
+                                    <div>
+                                        <label class="form-check-label fw-bold text-primary mb-0 small" for="edit_is_publik">
+                                            <i class="bi bi-globe2 me-1"></i> Buka untuk Siswa Umum / Eksternal
+                                        </label>
+                                        <div class="text-muted" style="font-size: 0.68rem;">Peserta luar sekolah dapat mendaftar mandiri</div>
+                                    </div>
+                                    <input class="form-check-input ms-0" type="checkbox" name="is_publik" value="1"
+                                        id="edit_is_publik">
+                                </div>
+
+                                <!-- Fitur Pembagian 2 Sesi Ujian (50% Siswa) -->
+                                <div class="p-3 rounded-3 border mt-3" style="background: #fdf4ff; border-color: #f0abfc !important;">
+                                    <div class="form-check form-switch d-flex align-items-center justify-content-between p-0 mb-0">
+                                        <div>
+                                            <label class="form-check-label fw-bold mb-0 small" for="edit_is_sesi" style="color: #86198f;">
+                                                <i class="bi bi-people-fill me-1"></i> Bagi Menjadi 2 Sesi (50% Siswa)
+                                            </label>
+                                            <div class="text-muted" style="font-size: 0.68rem;">Siswa dibagi 50% berdasarkan nomor urut absen kelas</div>
+                                        </div>
+                                        <input class="form-check-input ms-0" type="checkbox" name="is_sesi" value="1" id="edit_is_sesi" onchange="toggleSesiFields('edit')">
+                                    </div>
+
+                                    <div id="edit_sesi_container" class="mt-2.5 pt-2 border-top border-purple border-opacity-25 d-none">
+                                        <!-- Metode Pembagian -->
+                                        <div class="mb-2">
+                                            <label class="form-label fw-bold small text-uppercase text-muted mb-1" style="font-size: 0.68rem;">Pilihan Pembagian:</label>
+                                            <div class="d-flex gap-2">
+                                                <div class="form-check form-check-inline bg-white px-2.5 py-1.5 rounded-2 border flex-fill mb-0">
+                                                    <input class="form-check-input" type="radio" name="tipe_sesi" id="edit_tipe_ganjil_genap" value="ganjil_genap" checked onchange="previewSesiRoster('edit')">
+                                                    <label class="form-check-label small fw-semibold text-dark" for="edit_tipe_ganjil_genap" style="font-size: 0.72rem;">
+                                                        <span class="d-block fw-bold text-primary">Ganjil / Genap</span>
+                                                        <span class="text-muted extra-small">Sesi 1: Ganjil &bull; Sesi 2: Genap</span>
+                                                    </label>
+                                                </div>
+                                                <div class="form-check form-check-inline bg-white px-2.5 py-1.5 rounded-2 border flex-fill mb-0">
+                                                    <input class="form-check-input" type="radio" name="tipe_sesi" id="edit_tipe_besar_kecil" value="besar_kecil" onchange="previewSesiRoster('edit')">
+                                                    <label class="form-check-label small fw-semibold text-dark" for="edit_tipe_besar_kecil" style="font-size: 0.72rem;">
+                                                        <span class="d-block fw-bold text-success">Kecil / Besar</span>
+                                                        <span class="text-muted extra-small">Sesi 1: 1-50% &bull; Sesi 2: 51-100%</span>
+                                                    </label>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <!-- Sesi Aktif Saat Ini -->
+                                        <div class="mb-2">
+                                            <label class="form-label fw-bold small text-uppercase text-muted mb-1" style="font-size: 0.68rem;">Sesi Yang Boleh Masuk:</label>
+                                            <div class="btn-group w-100 btn-group-sm" role="group">
+                                                <input type="radio" class="btn-check" name="sesi_aktif" id="edit_sesi_aktif_1" value="1" checked>
+                                                <label class="btn btn-outline-primary fw-bold" for="edit_sesi_aktif_1" style="font-size: 0.73rem;">🟢 Sesi 1 Saja</label>
+
+                                                <input type="radio" class="btn-check" name="sesi_aktif" id="edit_sesi_aktif_2" value="2">
+                                                <label class="btn btn-outline-warning fw-bold text-dark" for="edit_sesi_aktif_2" style="font-size: 0.73rem;">🟡 Sesi 2 Saja</label>
+
+                                                <input type="radio" class="btn-check" name="sesi_aktif" id="edit_sesi_aktif_all" value="all">
+                                                <label class="btn btn-outline-success fw-bold" for="edit_sesi_aktif_all" style="font-size: 0.73rem;">🔵 Buka Semua</label>
+                                            </div>
+                                            <div class="text-muted mt-1" style="font-size: 0.66rem;">
+                                                <i class="bi bi-shield-lock-fill text-danger me-1"></i>Siswa di luar sesi aktif otomatis ditolak sistem meskipun tahu token.
+                                            </div>
+                                        </div>
+
+                                        <!-- Token Sesi 2 Opsional -->
+                                        <div class="mb-2">
+                                            <label class="form-label fw-bold small text-muted text-uppercase mb-1" style="font-size: 0.68rem;">Token Sesi 2 (Opsional):</label>
+                                            <input type="text" name="token_sesi_2" id="edit_token_sesi_2" class="form-control form-control-sm border-0 bg-white font-monospace text-uppercase" placeholder="Kosongkan jika sama dengan token utama" maxlength="10">
+                                            <div class="text-muted" style="font-size: 0.65rem;">Jika dikosongkan, Sesi 2 memakai token utama di atas.</div>
+                                        </div>
+
+                                        <!-- Preview Roster Box -->
+                                        <div class="bg-white p-2 rounded-2 border" id="edit_sesi_preview_box" style="font-size: 0.72rem;">
+                                            <div class="d-flex align-items-center justify-content-between mb-1">
+                                                <span class="fw-bold text-dark"><i class="bi bi-eye me-1"></i> Daftar Siswa per Sesi:</span>
+                                                <span class="badge bg-light text-muted border" id="edit_sesi_total_siswa">Memuat...</span>
+                                            </div>
+                                            <div class="row g-1">
+                                                <div class="col-6">
+                                                    <div class="p-1.5 rounded border border-primary-subtle bg-primary bg-opacity-10">
+                                                        <strong class="text-primary d-block mb-1" id="edit_label_sesi_1">Sesi 1</strong>
+                                                        <div class="overflow-auto text-muted" id="edit_list_sesi_1" style="max-height: 90px; font-size: 0.67rem; line-height: 1.35;">-</div>
+                                                    </div>
+                                                </div>
+                                                <div class="col-6">
+                                                    <div class="p-1.5 rounded border border-warning-subtle bg-warning bg-opacity-10">
+                                                        <strong class="text-warning-emphasis d-block mb-1" id="edit_label_sesi_2">Sesi 2</strong>
+                                                        <div class="overflow-auto text-muted" id="edit_list_sesi_2" style="max-height: 90px; font-size: 0.67rem; line-height: 1.35;">-</div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
                                 </div>
                             </div>
                         </div>
@@ -937,6 +1435,16 @@ foreach ($kuis as $k) {
     document.addEventListener('DOMContentLoaded', function () {
         const rombelId = <?= (int) ($rombel_id ?? 0) ?>;
         const countUrl = '<?= site_url('akademik/count_siswa_belum_ikut_kuis') ?>';
+        const parseJsonResponse = async function(response) {
+            if (!response.ok) {
+                throw new Error('Permintaan gagal (HTTP ' + response.status + ')');
+            }
+            const contentType = response.headers.get('content-type') || '';
+            if (!contentType.toLowerCase().includes('application/json')) {
+                throw new Error('Server tidak mengembalikan data JSON');
+            }
+            return response.json();
+        };
         const addTipeSusulan = document.getElementById('add_tipe_susulan');
         const susulanFields = document.getElementById('susulanFields');
         const kuisReferensiSelect = document.getElementById('kuis_referensi_id');
@@ -998,6 +1506,8 @@ foreach ($kuis as $k) {
                 const random_opsi = this.getAttribute('data-random_opsi');
                 const tampilkan_nilai = this.getAttribute('data-tampilkan_nilai');
                 const require_guru_izin = this.getAttribute('data-require_guru_izin');
+                const max_pelanggaran = this.getAttribute('data-max_pelanggaran') || '3';
+                const is_publik = this.getAttribute('data-is_publik');
                 const limit_soal = this.getAttribute('data-limit_soal');
                 const mulai = this.getAttribute('data-mulai');
                 const selesai = this.getAttribute('data-selesai');
@@ -1011,12 +1521,245 @@ foreach ($kuis as $k) {
                 document.getElementById('edit_random_opsi').checked = (random_opsi == 1);
                 document.getElementById('edit_tampilkan_nilai').checked = (tampilkan_nilai == 1);
                 document.getElementById('edit_require_guru_izin').checked = (require_guru_izin == 1);
+                if (document.getElementById('edit_max_pelanggaran')) {
+                    document.getElementById('edit_max_pelanggaran').value = max_pelanggaran;
+                }
+                if (document.getElementById('edit_is_publik')) {
+                    document.getElementById('edit_is_publik').checked = (is_publik == 1);
+                }
                 document.getElementById('edit_waktu_mulai').value = mulai;
                 document.getElementById('edit_waktu_selesai').value = selesai;
+
+                // Set field Sesi Ujian
+                const is_sesi = this.getAttribute('data-is_sesi');
+                const tipe_sesi = this.getAttribute('data-tipe_sesi') || 'ganjil_genap';
+                const sesi_aktif = this.getAttribute('data-sesi_aktif') || '1';
+                const token_sesi_2 = this.getAttribute('data-token_sesi_2') || '';
+
+                const editIsSesiEl = document.getElementById('edit_is_sesi');
+                if (editIsSesiEl) {
+                    editIsSesiEl.checked = (is_sesi == 1);
+                }
+
+                if (tipe_sesi === 'besar_kecil') {
+                    const el = document.getElementById('edit_tipe_besar_kecil');
+                    if (el) el.checked = true;
+                } else {
+                    const el = document.getElementById('edit_tipe_ganjil_genap');
+                    if (el) el.checked = true;
+                }
+
+                if (sesi_aktif === '2') {
+                    const el = document.getElementById('edit_sesi_aktif_2');
+                    if (el) el.checked = true;
+                } else if (sesi_aktif === 'all') {
+                    const el = document.getElementById('edit_sesi_aktif_all');
+                    if (el) el.checked = true;
+                } else {
+                    const el = document.getElementById('edit_sesi_aktif_1');
+                    if (el) el.checked = true;
+                }
+
+                const editTokenSesi2El = document.getElementById('edit_token_sesi_2');
+                if (editTokenSesi2El) {
+                    editTokenSesi2El.value = token_sesi_2;
+                }
+
+                toggleSesiFields('edit');
+
+                // Set field Komposisi Soal per Tipe
+                const is_komposisi = this.getAttribute('data-is_komposisi_soal');
+                const komposisi_raw = this.getAttribute('data-komposisi_soal') || '';
+                let komposisi = {};
+                try {
+                    komposisi = komposisi_raw ? JSON.parse(komposisi_raw) : {};
+                } catch(e) {
+                    komposisi = {};
+                }
+
+                const editIsKomposisiEl = document.getElementById('edit_is_komposisi_soal');
+                if (editIsKomposisiEl) {
+                    editIsKomposisiEl.checked = (is_komposisi == 1);
+                }
+
+                document.getElementById('edit_komposisi_pg').value = (komposisi && komposisi.pilihan_ganda > 0) ? komposisi.pilihan_ganda : '';
+                document.getElementById('edit_komposisi_ceklis').value = (komposisi && komposisi.ceklis > 0) ? komposisi.ceklis : '';
+                document.getElementById('edit_komposisi_matching').value = (komposisi && komposisi.matching > 0) ? komposisi.matching : '';
+                document.getElementById('edit_komposisi_benar_salah').value = (komposisi && komposisi.benar_salah > 0) ? komposisi.benar_salah : '';
+                document.getElementById('edit_komposisi_isian').value = (komposisi && komposisi.isian > 0) ? komposisi.isian : '';
+                document.getElementById('edit_komposisi_essai').value = (komposisi && komposisi.essai > 0) ? komposisi.essai : '';
+
+                toggleKomposisiFields('edit');
+                loadBreakdownSoal('edit', id);
 
                 modal.show();
             });
         });
+
+        window.toggleKomposisiFields = function(prefix) {
+            const checkbox = document.getElementById(prefix + '_is_komposisi_soal');
+            const container = document.getElementById(prefix + '_komposisi_container');
+            const isChecked = checkbox && checkbox.checked;
+            if (container) {
+                container.classList.toggle('d-none', !isChecked);
+            }
+            if (isChecked) {
+                calcKomposisiTotal(prefix);
+            }
+        };
+
+        window.calcKomposisiTotal = function(prefix) {
+            const pg = parseInt(document.getElementById(prefix + '_komposisi_pg').value) || 0;
+            const ceklis = parseInt(document.getElementById(prefix + '_komposisi_ceklis').value) || 0;
+            const matching = parseInt(document.getElementById(prefix + '_komposisi_matching').value) || 0;
+            const bs = parseInt(document.getElementById(prefix + '_komposisi_benar_salah').value) || 0;
+            const isian = parseInt(document.getElementById(prefix + '_komposisi_isian').value) || 0;
+            const essai = parseInt(document.getElementById(prefix + '_komposisi_essai').value) || 0;
+
+            const total = pg + ceklis + matching + bs + isian + essai;
+            const badge = document.getElementById(prefix + '_komposisi_total_badge');
+            if (badge) {
+                badge.textContent = total + ' Soal';
+            }
+            const limitInput = document.getElementById(prefix + '_limit_soal');
+            const checkbox = document.getElementById(prefix + '_is_komposisi_soal');
+            if (checkbox && checkbox.checked && limitInput && total > 0) {
+                limitInput.value = total;
+            }
+        };
+
+        window.loadBreakdownSoal = function(prefix, kuisId) {
+            if (!kuisId) return;
+            fetch('<?= base_url("akademik/get_breakdown_soal_ajax") ?>?kuis_id=' + kuisId)
+                .then(parseJsonResponse)
+                .then(data => {
+                    if (data) {
+                        const elPg = document.getElementById(prefix + '_avail_pg');
+                        if (elPg) elPg.textContent = 'Tersedia: ' + (data.pilihan_ganda || 0);
+
+                        const elCeklis = document.getElementById(prefix + '_avail_ceklis');
+                        if (elCeklis) elCeklis.textContent = 'Tersedia: ' + (data.ceklis || 0);
+
+                        const elMatching = document.getElementById(prefix + '_avail_matching');
+                        if (elMatching) elMatching.textContent = 'Tersedia: ' + (data.matching || 0);
+
+                        const elBs = document.getElementById(prefix + '_avail_benar_salah');
+                        if (elBs) elBs.textContent = 'Tersedia: ' + (data.benar_salah || 0);
+
+                        const elIsian = document.getElementById(prefix + '_avail_isian');
+                        if (elIsian) elIsian.textContent = 'Tersedia: ' + (data.isian || 0);
+
+                        const elEssai = document.getElementById(prefix + '_avail_essai');
+                        if (elEssai) elEssai.textContent = 'Tersedia: ' + (data.essai || 0);
+                    }
+                })
+                .catch(err => console.error('Error fetching breakdown:', err));
+        };
+
+        window.toggleSesiFields = function(prefix) {
+            const checkbox = document.getElementById(prefix + '_is_sesi');
+            const container = document.getElementById(prefix + '_sesi_container');
+            const isChecked = checkbox && checkbox.checked;
+            if (container) {
+                container.classList.toggle('d-none', !isChecked);
+            }
+            if (isChecked) {
+                previewSesiRoster(prefix);
+            }
+        };
+
+        window.previewSesiRoster = function(prefix) {
+            const radioBesarKecil = document.getElementById(prefix + '_tipe_besar_kecil');
+            const tipe = (radioBesarKecil && radioBesarKecil.checked) ? 'besar_kecil' : 'ganjil_genap';
+            
+            const totalEl = document.getElementById(prefix + '_sesi_total_siswa');
+            const list1El = document.getElementById(prefix + '_list_sesi_1');
+            const list2El = document.getElementById(prefix + '_list_sesi_2');
+            const label1El = document.getElementById(prefix + '_label_sesi_1');
+            const label2El = document.getElementById(prefix + '_label_sesi_2');
+
+            if (label1El) label1El.textContent = (tipe === 'ganjil_genap') ? 'Sesi 1 (Absen Ganjil)' : 'Sesi 1 (Absen 1 - 50%)';
+            if (label2El) label2El.textContent = (tipe === 'ganjil_genap') ? 'Sesi 2 (Absen Genap)' : 'Sesi 2 (Absen 51% - 100%)';
+
+            fetch('<?= base_url("akademik/preview_sesi_siswa") ?>?rombel_id=' + rombelId + '&tipe_sesi=' + tipe)
+                .then(parseJsonResponse)
+                .then(data => {
+                    if (totalEl) totalEl.textContent = (data.total_siswa || 0) + ' Siswa';
+                    if (list1El) {
+                        if (data.sesi_1 && data.sesi_1.length > 0) {
+                            list1El.innerHTML = data.sesi_1.map(s => '<div class="text-truncate"><strong>' + s.no_absen + '.</strong> ' + s.nama + '</div>').join('');
+                        } else {
+                            list1El.innerHTML = '<span class="opacity-50 fst-italic">Tidak ada siswa</span>';
+                        }
+                    }
+                    if (list2El) {
+                        if (data.sesi_2 && data.sesi_2.length > 0) {
+                            list2El.innerHTML = data.sesi_2.map(s => '<div class="text-truncate"><strong>' + s.no_absen + '.</strong> ' + s.nama + '</div>').join('');
+                        } else {
+                            list2El.innerHTML = '<span class="opacity-50 fst-italic">Tidak ada siswa</span>';
+                        }
+                    }
+                })
+                .catch(err => {
+                    console.error('Gagal memuat preview sesi', err);
+                });
+        };
+
+        window.quickSwitchSesi = function(kuisId, sesi) {
+            const formData = new FormData();
+            formData.append('kuis_id', kuisId);
+            formData.append('sesi', sesi);
+
+            fetch('<?= base_url("akademik/switch_sesi_kuis") ?>', {
+                method: 'POST',
+                body: formData
+            })
+            .then(res => res.json())
+            .then(data => {
+                if (data.status === 'success') {
+                    if (typeof Swal !== 'undefined') {
+                        Swal.fire({
+                            icon: 'success',
+                            title: 'Sesi Berhasil Diubah!',
+                            text: data.message,
+                            timer: 1500,
+                            showConfirmButton: false,
+                            toast: true,
+                            position: 'top-end'
+                        });
+                    } else {
+                        alert(data.message);
+                    }
+                    setTimeout(() => {
+                        location.reload();
+                    }, 700);
+                } else {
+                    alert(data.message || 'Gagal mengubah sesi');
+                }
+            })
+            .catch(err => {
+                console.error(err);
+                alert('Terjadi kesalahan jaringan.');
+            });
+        };
+
+        window.copyPublicLink = function (url, btn) {
+            navigator.clipboard.writeText(url).then(function () {
+                if (typeof Swal !== 'undefined') {
+                    Swal.fire({
+                        icon: 'success',
+                        title: 'Tautan Kuis Publik Disalin!',
+                        html: '<p class="small text-muted mb-2">Bagikan tautan berikut ke siswa umum/eksternal untuk pendaftaran mandiri:</p><div class="input-group"><input type="text" class="form-control form-control-sm font-monospace bg-light" readonly value="' + url + '"><button class="btn btn-sm btn-primary" onclick="navigator.clipboard.writeText(\'' + url + '\')">Salin</button></div>',
+                        confirmButtonColor: '#0d6efd',
+                        confirmButtonText: 'Selesai'
+                    });
+                } else {
+                    alert('Tautan kuis publik berhasil disalin:\n' + url);
+                }
+            }).catch(function () {
+                prompt('Salin tautan kuis publik berikut:', url);
+            });
+        };
 
         window.showQuickTimeEdit = function (id) {
             document.getElementById('time_display_' + id).classList.add('d-none');
@@ -1026,6 +1769,26 @@ foreach ($kuis as $k) {
         window.hideQuickTimeEdit = function (id) {
             document.getElementById('time_display_' + id).classList.remove('d-none');
             document.getElementById('time_edit_' + id).classList.add('d-none');
+        };
+
+        function toLocalDatetimeValue(d) {
+            const pad = n => String(n).padStart(2, '0');
+            return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+        }
+
+        window.quickPresetTime = function (id, offsetMinutes, durasiMinutes) {
+            const start = new Date(Date.now() + offsetMinutes * 60000);
+            const end = new Date(start.getTime() + (durasiMinutes || 30) * 60000);
+            document.getElementById('input_mulai_' + id).value = toLocalDatetimeValue(start);
+            document.getElementById('input_selesai_' + id).value = toLocalDatetimeValue(end);
+        };
+
+        window.quickExtendTime = function (id, addMinutes) {
+            const endInput = document.getElementById('input_selesai_' + id);
+            const base = endInput.value ? new Date(endInput.value) : new Date();
+            const now = new Date();
+            const ref = base > now ? base : now;
+            endInput.value = toLocalDatetimeValue(new Date(ref.getTime() + addMinutes * 60000));
         };
 
         window.saveQuickTime = function (id) {
@@ -1137,5 +1900,29 @@ foreach ($kuis as $k) {
             document.body.removeChild(ta);
             showCopiedFeedback(el, token);
         }
+
+        document.querySelectorAll('.js-toggle-tagihan').forEach(function(button) {
+            button.addEventListener('click', function() {
+                const nextActive = button.dataset.active === '1' ? '0' : '1';
+                const payload = new FormData();
+                payload.append('id', button.dataset.id);
+                payload.append('active', nextActive);
+                button.disabled = true;
+
+                fetch('<?= base_url('akademik/set_tagihan_kuis') ?>', { method: 'POST', body: payload })
+                    .then(response => response.json())
+                    .then(result => {
+                        if (!result.status) throw new Error(result.message || 'Pengaturan gagal disimpan.');
+                        button.dataset.active = String(result.active);
+                        const enabled = String(result.active) === '1';
+                        button.classList.toggle('btn-outline-success', enabled);
+                        button.classList.toggle('btn-outline-secondary', !enabled);
+                        button.querySelector('i').className = 'bi ' + (enabled ? 'bi-check-circle-fill' : 'bi-dash-circle') + ' me-1';
+                        button.querySelector('span').textContent = 'Tagihan wali kelas: ' + (enabled ? 'Aktif' : 'Nonaktif');
+                    })
+                    .catch(error => alert(error.message))
+                    .finally(() => { button.disabled = false; });
+            });
+        });
     });
 </script>

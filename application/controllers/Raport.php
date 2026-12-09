@@ -486,6 +486,45 @@ class Raport extends CI_Controller
         $this->load->view('raport/cetak_raport_massal', $data);
     }
 
+    public function arsipkan_nilai_semester($rombel_id, $tipe_ujian = 'psas')
+    {
+        if ($this->input->method(TRUE) !== 'POST') {
+            show_404();
+            return;
+        }
+
+        $tipe_ujian = strtolower($tipe_ujian);
+        if (!in_array($tipe_ujian, ['psas', 'psat'], TRUE)) {
+            $this->session->set_flashdata('error', 'Jenis semester tidak valid.');
+            redirect('raport');
+            return;
+        }
+
+        $is_admin = $this->_is_admin();
+        $guru_id = $this->_get_current_guru_id();
+        if (!$is_admin) {
+            $my_rombels = $this->Raport_model->get_rombel_walikelas($guru_id, FALSE);
+            $my_ids = array_column($my_rombels, 'rombel_id');
+            if (!in_array($rombel_id, $my_ids)) {
+                $this->session->set_flashdata('error', 'Akses ditolak! Anda hanya dapat mengarsipkan nilai kelas binaan Anda.');
+                redirect('raport');
+                return;
+            }
+        }
+
+        $count = $this->Raport_model->arsipkan_nilai_semester($rombel_id, $tipe_ujian);
+        if ($count === FALSE) {
+            $this->session->set_flashdata('error', 'Arsip nilai gagal disimpan. Pastikan data siswa dan mata pelajaran tersedia, lalu coba lagi.');
+        } else {
+            $this->session->set_flashdata(
+                'success',
+                'Arsip nilai ' . strtoupper($tipe_ujian) . ' berhasil disimpan untuk ' . $count . ' data siswa dan mata pelajaran.'
+            );
+        }
+
+        redirect('raport?rombel_id=' . rawurlencode($rombel_id) . '&tipe=' . $tipe_ujian);
+    }
+
     /**
      * Export Leger Nilai Kelas ke Excel (.xls)
      */

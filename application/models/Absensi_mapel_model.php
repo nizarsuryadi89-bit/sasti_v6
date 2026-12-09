@@ -85,6 +85,30 @@ class Absensi_mapel_model extends CI_Model
         return $dates;
     }
 
+    public function get_rekap_kehadiran($mapel_id, $rombel_id)
+    {
+        $this->db->select('COUNT(DISTINCT pertemuan_ke) AS total_pertemuan', false);
+        $this->db->where('mapel_id', $mapel_id);
+        $this->db->where('rombel_id', $rombel_id);
+        $total_pertemuan = (int) $this->db->get('tbl_absensi_mapel')->row()->total_pertemuan;
+
+        $this->db->select("siswa_nim, COUNT(DISTINCT CASE WHEN status = 'Hadir' THEN pertemuan_ke END) AS total_hadir", false);
+        $this->db->where('mapel_id', $mapel_id);
+        $this->db->where('rombel_id', $rombel_id);
+        $this->db->group_by('siswa_nim');
+        $rows = $this->db->get('tbl_absensi_mapel')->result();
+
+        $total_hadir = [];
+        foreach ($rows as $row) {
+            $total_hadir[$row->siswa_nim] = (int) $row->total_hadir;
+        }
+
+        return [
+            'total_pertemuan' => $total_pertemuan,
+            'total_hadir' => $total_hadir,
+        ];
+    }
+
     public function get_last_meeting_number($mapel_id, $rombel_id)
     {
         $this->db->select_max('pertemuan_ke');

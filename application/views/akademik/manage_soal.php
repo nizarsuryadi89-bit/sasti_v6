@@ -131,6 +131,31 @@
         max-height: 250px;
         object-fit: contain;
         display: block;
+        cursor: zoom-in;
+        transition: transform 0.25s ease, box-shadow 0.25s ease;
+    }
+
+    .soal-img:hover {
+        transform: scale(1.02);
+        box-shadow: 0 12px 30px rgba(0, 0, 0, 0.15);
+    }
+
+    .soal-card-inner img,
+    .opsi-item img {
+        cursor: zoom-in;
+        transition: transform 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .soal-card-inner img:hover,
+    .opsi-item img:hover {
+        transform: scale(1.02);
+    }
+
+    .image-zoom-trigger {
+        position: relative;
+        display: inline-block;
+        max-width: 100%;
+        cursor: zoom-in;
     }
 
     .btn-premium {
@@ -236,10 +261,20 @@
         class="btn btn-premium btn-premium-light shadow-sm">
         <i class="bi bi-printer"></i> Cetak Kartu Soal
     </a>
+    <a href="<?= base_url('akademik/cetak_lembar_soal/' . $kuis->id)?>" target="_blank"
+        class="btn btn-premium btn-premium-light shadow-sm text-dark fw-semibold"
+        title="Cetak naskah soal ujian kertas untuk siswa jika listrik padam atau tidak ada jaringan internet">
+        <i class="bi bi-file-earmark-text-fill text-danger me-1"></i> Cetak Soal Ujian (Offline)
+    </a>
     <button class="btn btn-premium btn-premium-light shadow-sm" data-bs-toggle="modal"
         data-bs-target="#modalImportCSV">
         <i class="bi bi-file-earmark-excel"></i> Import Excel
     </button>
+    <a href="<?= base_url('akademik/export_soal_excel/' . $kuis->id)?>"
+        class="btn btn-premium btn-premium-light shadow-sm"
+        title="Export soal ke Excel (.xlsx) agar dapat dibagikan dan diimport oleh guru lain se-MGMP">
+        <i class="bi bi-file-earmark-arrow-down text-success"></i> Export Excel
+    </a>
     <button class="btn btn-premium btn-premium-light shadow-sm" data-bs-toggle="modal"
         data-bs-target="#modalBankSoal">
         <i class="bi bi-archive-fill"></i> Bank Soal
@@ -253,8 +288,13 @@
     <?php
     $actions = ob_get_clean();
 
-    $subtitle = htmlspecialchars($kuis->judul) . ' &bull; ' . count($soal) . ' Butir Soal';
-    if(isset($kuis->limit_soal) && $kuis->limit_soal > 0) {
+    $subtitle = htmlspecialchars($kuis->judul) . ' &bull; ' . count($soal) . ' Butir Soal di Bank';
+    if (!empty($kuis->is_komposisi_soal) && !empty($kuis->komposisi_soal)) {
+        $komposisi_badge = $this->Kuis_model->format_komposisi_label($kuis->komposisi_soal);
+        if (!empty($komposisi_badge)) {
+            $subtitle .= ' <span class="badge bg-info bg-opacity-25 text-white border border-white border-opacity-25 ms-2"><i class="bi bi-pie-chart-fill me-1"></i> Kuota Ujian: ' . htmlspecialchars($komposisi_badge) . '</span>';
+        }
+    } elseif(isset($kuis->limit_soal) && $kuis->limit_soal > 0) {
         $subtitle .= ' <span class="badge bg-warning text-dark ms-2"><i class="bi bi-shuffle"></i> Tampil ' . $kuis->limit_soal . ' Soal Acak/Siswa</span>';
     }
 
@@ -365,7 +405,10 @@ else:
 
                 <?php if ($s->foto): ?>
                 <div class="p-2 bg-light rounded-4 mb-4 d-inline-block">
-                    <img src="<?= base_url('assets/kuis/' . $s->foto)?>" class="soal-img mb-0" alt="Lampiran Soal">
+                    <div class="image-zoom-trigger position-relative d-inline-block" data-zoom-src="<?= base_url('assets/kuis/' . $s->foto)?>" data-zoom-title="Lampiran Gambar Soal #<?= $no ?>">
+                        <img src="<?= base_url('assets/kuis/' . $s->foto)?>" class="soal-img mb-0" alt="Lampiran Soal">
+                        <span class="badge bg-dark bg-opacity-75 text-white position-absolute bottom-0 start-50 translate-middle-x mb-2 px-3 py-1 rounded-pill" style="font-size: 0.72rem; pointer-events: none;"><i class="bi bi-arrows-angle-expand me-1"></i> Klik untuk Zoom</span>
+                    </div>
                 </div>
                 <?php
         endif; ?>
@@ -443,7 +486,10 @@ else:
                             </span>
                             <?php if (!empty($s->{'opsi_' . $o . '_foto'})): ?>
                                 <div class="mt-2">
-                                    <img src="<?= base_url('assets/kuis/' . $s->{'opsi_' . $o . '_foto'}) ?>" alt="Option <?= $letter ?> Image" style="max-height: 80px; border-radius: 4px;" />
+                                    <div class="image-zoom-trigger position-relative d-inline-block" data-zoom-src="<?= base_url('assets/kuis/' . $s->{'opsi_' . $o . '_foto'}) ?>" data-zoom-title="Gambar Opsi <?= $letter ?> - Soal #<?= $no ?>">
+                                        <img src="<?= base_url('assets/kuis/' . $s->{'opsi_' . $o . '_foto'}) ?>" alt="Option <?= $letter ?> Image" style="max-height: 80px; border-radius: 4px;" />
+                                        <span class="badge bg-dark bg-opacity-75 text-white position-absolute bottom-0 end-0 m-1 px-1.5 py-0.5 rounded" style="font-size: 0.6rem; pointer-events: none;"><i class="bi bi-zoom-in"></i></span>
+                                    </div>
                                 </div>
                             <?php endif; ?>
                         </div>
@@ -1345,6 +1391,86 @@ $total_poin = array_sum(array_column($soal, 'bobot'));
     </div>
 </div>
 
+<!-- Modal Zoom Gambar Soal -->
+<div class="modal fade" id="modalZoomImage" tabindex="-1" aria-labelledby="modalZoomImageLabel" aria-hidden="true" style="z-index: 99999;">
+    <div class="modal-dialog modal-dialog-centered modal-xl modal-fullscreen-md-down" style="max-width: 95vw; max-height: 95vh;">
+        <div class="modal-content border-0 shadow-2xl overflow-hidden" style="border-radius: 24px; background: rgba(15, 23, 42, 0.96); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); color: white; border: 1px solid rgba(255, 255, 255, 0.12) !important;">
+            
+            <!-- Modal Header -->
+            <div class="modal-header border-bottom border-white border-opacity-10 py-2.5 px-3 px-md-4 d-flex align-items-center justify-content-between" style="background: rgba(0, 0, 0, 0.25);">
+                <div class="d-flex align-items-center gap-2.5 overflow-hidden me-2">
+                    <div class="d-flex align-items-center justify-content-center rounded-3 bg-primary bg-opacity-25 text-primary border border-primary border-opacity-25" style="width: 36px; height: 36px; min-width: 36px;">
+                        <i class="bi bi-image fs-6 text-info"></i>
+                    </div>
+                    <div class="text-truncate">
+                        <h6 class="modal-title fw-bold text-white text-truncate mb-0" id="modalZoomImageLabel" style="font-size: 0.95rem; letter-spacing: -0.2px;">
+                            Pratinjau Gambar Soal
+                        </h6>
+                        <small class="text-white-50 d-block" style="font-size: 0.72rem;">Klik gambar 2x atau gunakan tombol kontrol untuk memperbesar</small>
+                    </div>
+                </div>
+                
+                <!-- Zoom Controls & Close -->
+                <div class="d-flex align-items-center gap-2">
+                    <div class="btn-group bg-dark bg-opacity-60 p-1 rounded-pill border border-white border-opacity-10 shadow-sm d-none d-sm-inline-flex">
+                        <button type="button" class="btn btn-sm btn-outline-light border-0 rounded-pill px-2.5 py-1" onclick="zoomImageDelta(-0.25)" title="Perkecil Zoom (-)">
+                            <i class="bi bi-zoom-out"></i>
+                        </button>
+                        <button type="button" class="btn btn-sm btn-outline-light border-0 rounded-pill px-2.5 py-1 fw-bold" onclick="resetZoomImage()" title="Reset Ukuran (100%)">
+                            <span id="zoomLevelText" style="font-size: 0.75rem;">100%</span>
+                        </button>
+                        <button type="button" class="btn btn-sm btn-outline-light border-0 rounded-pill px-2.5 py-1" onclick="zoomImageDelta(0.25)" title="Perbesar Zoom (+)">
+                            <i class="bi bi-zoom-in"></i>
+                        </button>
+                    </div>
+
+                    <a href="#" target="_blank" id="btnZoomNewTab" class="btn btn-sm btn-outline-light border-white border-opacity-20 rounded-pill px-3 py-1.5 d-none d-md-inline-flex align-items-center gap-1.5 shadow-sm" style="font-size: 0.78rem;" title="Buka gambar di tab baru">
+                        <i class="bi bi-box-arrow-up-right"></i>
+                        <span>Buka Penuh</span>
+                    </a>
+
+                    <button type="button" class="btn btn-sm btn-light rounded-circle d-flex align-items-center justify-content-center shadow-sm" data-bs-dismiss="modal" aria-label="Close" style="width: 34px; height: 34px; margin-left: 2px;">
+                        <i class="bi bi-x-lg text-dark fw-bold" style="font-size: 0.9rem;"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Modal Body: Interactive Pan & Zoom Viewport -->
+            <div class="modal-body p-0 position-relative d-flex align-items-center justify-content-center" style="min-height: 420px; height: 68vh; overflow: hidden; background: #070a10;">
+                
+                <div id="zoomImageWrapper" style="width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; position: relative; overflow: hidden; cursor: grab; user-select: none;">
+                    <img id="zoomTargetImage" src="" alt="Zoomed Question Image" style="max-height: 90%; max-width: 90%; object-fit: contain; transition: transform 0.15s ease-out; transform-origin: center center; pointer-events: auto; will-change: transform; border-radius: 8px;">
+                </div>
+
+                <!-- Floating Mobile Zoom Controls (visible on small screens) -->
+                <div class="position-absolute bottom-0 start-50 translate-middle-x mb-3 d-flex d-sm-none align-items-center gap-2 bg-dark bg-opacity-80 px-3 py-1.5 rounded-pill border border-white border-opacity-25 shadow-lg" style="backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); z-index: 10;">
+                    <button type="button" class="btn btn-sm text-white p-1" onclick="zoomImageDelta(-0.25)"><i class="bi bi-zoom-out fs-5"></i></button>
+                    <span id="zoomLevelTextMobile" class="text-white px-2 fw-bold" style="font-size: 0.8rem;">100%</span>
+                    <button type="button" class="btn btn-sm text-white p-1" onclick="zoomImageDelta(0.25)"><i class="bi bi-zoom-in fs-5"></i></button>
+                    <button type="button" class="btn btn-sm text-white-50 p-1 ms-1 border-start border-white border-opacity-25 ps-2" onclick="resetZoomImage()" title="Reset"><i class="bi bi-arrow-counterclockwise fs-6"></i></button>
+                </div>
+
+                <!-- Pan Hint Overlay -->
+                <div id="zoomPanHint" class="position-absolute top-0 start-50 translate-middle-x mt-3 px-3 py-1 bg-black bg-opacity-60 rounded-pill text-white-50 border border-white border-opacity-10 d-none" style="font-size: 0.72rem; pointer-events: none; z-index: 10;">
+                    <i class="bi bi-arrows-move me-1"></i> Klik & seret untuk menggeser gambar
+                </div>
+            </div>
+
+            <!-- Modal Footer -->
+            <div class="modal-footer border-top border-white border-opacity-10 py-2 px-3 px-md-4 d-flex justify-content-between align-items-center" style="background: rgba(0, 0, 0, 0.35);">
+                <div class="text-white-50 d-flex align-items-center gap-2" style="font-size: 0.76rem;">
+                    <i class="bi bi-info-circle text-info"></i>
+                    <span class="d-none d-md-inline">Gunakan scroll mouse atau cubit layar untuk zoom. Drag/geser untuk memindahkan posisi gambar.</span>
+                    <span class="d-inline d-md-none">Cubit layar untuk zoom & geser gambar.</span>
+                </div>
+                <button type="button" class="btn btn-sm btn-secondary rounded-pill px-4 py-1.5 fw-semibold" data-bs-dismiss="modal" style="font-size: 0.82rem;">
+                    Tutup
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
 <script>
     const KUIS_ID_AI = <?= $kuis->id ?>;
 
@@ -1530,4 +1656,168 @@ Berikan HANYA array JSON tersebut tanpa teks penjelasan apapun!`;
             Swal.fire('Proses AI Gagal', error.message, 'error');
         }
     }
+
+    // ==========================================
+    // IMAGE ZOOM MODAL LOGIC (MANAGE SOAL)
+    // ==========================================
+    let currentZoomScale = 1.0;
+    let panX = 0;
+    let panY = 0;
+    let isPanning = false;
+    let startMouseX = 0;
+    let startMouseY = 0;
+    let startPanX = 0;
+    let startPanY = 0;
+    let panHintTimeout = null;
+
+    function openImageZoomModal(src, title) {
+        if (!src) return;
+        const modalEl = document.getElementById('modalZoomImage');
+        if (!modalEl) return;
+
+        const targetImg = document.getElementById('zoomTargetImage');
+        const titleEl = document.getElementById('modalZoomImageLabel');
+        const newTabBtn = document.getElementById('btnZoomNewTab');
+
+        if (titleEl) {
+            titleEl.textContent = title || 'Pratinjau Gambar Soal';
+        }
+        if (targetImg) {
+            targetImg.src = src;
+        }
+        if (newTabBtn) {
+            newTabBtn.href = src;
+        }
+
+        resetZoomImage();
+        const bsModal = bootstrap.Modal.getOrCreateInstance(modalEl);
+        bsModal.show();
+    }
+
+    function updateZoomDisplay() {
+        const targetImg = document.getElementById('zoomTargetImage');
+        const wrapper = document.getElementById('zoomImageWrapper');
+        const panHint = document.getElementById('zoomPanHint');
+        const percentText = Math.round(currentZoomScale * 100) + '%';
+
+        const txtDesktop = document.getElementById('zoomLevelText');
+        const txtMobile = document.getElementById('zoomLevelTextMobile');
+        if (txtDesktop) txtDesktop.textContent = percentText;
+        if (txtMobile) txtMobile.textContent = percentText;
+
+        if (targetImg) {
+            targetImg.style.transform = `translate(${panX}px, ${panY}px) scale(${currentZoomScale})`;
+        }
+        if (wrapper) {
+            wrapper.style.cursor = currentZoomScale > 1.0 ? (isPanning ? 'grabbing' : 'grab') : 'zoom-in';
+        }
+
+        if (panHint) {
+            if (currentZoomScale > 1.0) {
+                panHint.classList.remove('d-none');
+                clearTimeout(panHintTimeout);
+                panHintTimeout = setTimeout(() => {
+                    panHint.classList.add('d-none');
+                }, 2200);
+            } else {
+                panHint.classList.add('d-none');
+            }
+        }
+    }
+
+    function zoomImageDelta(delta) {
+        const newScale = Math.min(4.0, Math.max(0.6, Math.round((currentZoomScale + delta) * 100) / 100));
+        if (newScale <= 1.0) {
+            panX = 0;
+            panY = 0;
+        }
+        currentZoomScale = newScale;
+        updateZoomDisplay();
+    }
+
+    function resetZoomImage() {
+        currentZoomScale = 1.0;
+        panX = 0;
+        panY = 0;
+        updateZoomDisplay();
+    }
+
+    $(document).ready(function () {
+        const wrapper = document.getElementById('zoomImageWrapper');
+        const targetImg = document.getElementById('zoomTargetImage');
+        const modalEl = document.getElementById('modalZoomImage');
+
+        if (wrapper) {
+            wrapper.addEventListener('mousedown', function (e) {
+                if (e.button !== 0) return;
+                isPanning = true;
+                startMouseX = e.clientX;
+                startMouseY = e.clientY;
+                startPanX = panX;
+                startPanY = panY;
+                wrapper.style.cursor = 'grabbing';
+                e.preventDefault();
+            });
+
+            window.addEventListener('mousemove', function (e) {
+                if (!isPanning) return;
+                panX = startPanX + (e.clientX - startMouseX);
+                panY = startPanY + (e.clientY - startMouseY);
+                updateZoomDisplay();
+            });
+
+            window.addEventListener('mouseup', function () {
+                if (isPanning) {
+                    isPanning = false;
+                    if (wrapper) wrapper.style.cursor = currentZoomScale > 1.0 ? 'grab' : 'zoom-in';
+                }
+            });
+
+            wrapper.addEventListener('wheel', function (e) {
+                e.preventDefault();
+                if (e.deltaY < 0) {
+                    zoomImageDelta(0.25);
+                } else {
+                    zoomImageDelta(-0.25);
+                }
+            }, { passive: false });
+        }
+
+        if (targetImg) {
+            targetImg.addEventListener('dblclick', function (e) {
+                e.preventDefault();
+                if (currentZoomScale > 1.0) {
+                    resetZoomImage();
+                } else {
+                    currentZoomScale = 2.2;
+                    updateZoomDisplay();
+                }
+            });
+        }
+
+        if (modalEl) {
+            modalEl.addEventListener('hidden.bs.modal', function () {
+                resetZoomImage();
+                if (targetImg) targetImg.src = '';
+            });
+        }
+    });
+
+    $(document).on('click', '.image-zoom-trigger', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        const src = $(this).attr('data-zoom-src') || $(this).find('img').attr('src');
+        const title = $(this).attr('data-zoom-title') || 'Pratinjau Gambar Soal';
+        openImageZoomModal(src, title);
+    });
+
+    $(document).on('click', '.soal-card-inner img, .soal-img', function (e) {
+        if ($(this).closest('.image-zoom-trigger').length > 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const src = $(this).attr('src');
+        if (!src) return;
+        const title = $(this).attr('alt') || 'Pratinjau Gambar Soal';
+        openImageZoomModal(src, title);
+    });
 </script>

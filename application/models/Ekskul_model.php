@@ -4,11 +4,16 @@ defined('BASEPATH') OR exit('No direct script access allowed');
 class Ekskul_model extends CI_Model {
     public function __construct() {
         parent::__construct();
-        // Cek dan tambahkan kolom status jika belum ada untuk fitur persetujuan
+        // Cek dan tambahkan kolom status & tanggal_daftar jika belum ada untuk fitur pendaftaran ekskul
         if ($this->db->table_exists('tbl_ekskul_rombel')) {
             if (!$this->db->field_exists('status', 'tbl_ekskul_rombel')) {
-                $this->db->query("ALTER TABLE tbl_ekskul_rombel ADD COLUMN status ENUM('pending', 'approved') DEFAULT 'pending'");
+                $this->db->query("ALTER TABLE tbl_ekskul_rombel ADD COLUMN status ENUM('pending', 'approved') DEFAULT 'approved'");
             }
+            if (!$this->db->field_exists('tanggal_daftar', 'tbl_ekskul_rombel')) {
+                $this->db->query("ALTER TABLE tbl_ekskul_rombel ADD COLUMN tanggal_daftar DATETIME NULL DEFAULT CURRENT_TIMESTAMP");
+            }
+            // Pastikan jabatan_id memiliki default 'Anggota'
+            @$this->db->query("ALTER TABLE tbl_ekskul_rombel MODIFY COLUMN jabatan_id VARCHAR(30) NOT NULL DEFAULT 'Anggota'");
         }
         // Cek dan buat tabel tbl_ekskul_prestasi jika belum ada
         if (!$this->db->table_exists('tbl_ekskul_prestasi')) {
@@ -23,6 +28,11 @@ class Ekskul_model extends CI_Model {
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
             ");
+        }
+
+        // Pastikan kolom foto_kegiatan di tbl_ekskul_lpj bertipe TEXT agar muat hingga 6 foto / JSON array
+        if ($this->db->table_exists('tbl_ekskul_lpj')) {
+            @$this->db->query("ALTER TABLE `tbl_ekskul_lpj` MODIFY `foto_kegiatan` TEXT NULL");
         }
     }
     public function get_all_ekskul($guru_id = null) {
@@ -79,7 +89,7 @@ class Ekskul_model extends CI_Model {
      * Get ekskul yang sudah didaftar oleh siswa
      */
     public function get_ekskul_by_siswa($nim) {
-        $this->db->select('tbl_ekskul_rombel.*, tbl_ekskul.ekskul_nama, tbl_ekskul.deskripsi, tbl_guru.guru_namalengkap as pembina');
+        $this->db->select('tbl_ekskul_rombel.*, tbl_ekskul.ekskul_nama, tbl_ekskul.deskripsi, tbl_ekskul.ketua_nis, tbl_ekskul.wakil_nis, tbl_ekskul.sekretaris_nis, tbl_ekskul.bendahara_nis, tbl_ekskul.logo, tbl_ekskul.is_locked, tbl_guru.guru_namalengkap as pembina');
         $this->db->from('tbl_ekskul_rombel');
         $this->db->join('tbl_ekskul', 'tbl_ekskul.ekskul_id = tbl_ekskul_rombel.ekskul_id');
         $this->db->join('tbl_guru', 'tbl_guru.guru_id = tbl_ekskul.pembina_1', 'left');

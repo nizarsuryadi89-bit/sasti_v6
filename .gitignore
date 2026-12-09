@@ -13,6 +13,7 @@
 # Database dumps & SQL
 *.sql
 *.sqlite
+!application/migrations/sql/202612070001_sarpras_barang_foto.sql
 
 # Application logs & cache
 application/cache/*

@@ -78,7 +78,7 @@
 <div class="container-fluid pt-md-4 pb-4" style="background: #f8fafc; min-height: 100vh;">
     <!-- Header Section -->
     <?php
-    $header_actions = '';
+    $header_actions = '<a href="' . base_url('poeibu') . '" class="btn btn-light rounded-pill px-3 fw-bold text-dark shadow-sm"><i class="bi bi-coin text-warning me-1"></i> Pelaporan Poe Ibu</a>';
     $title_html = '<a href="' . base_url('absensi_ppp') . '" class="text-white text-decoration-none me-2 opacity-75 hover-opacity-100 transition" title="Kembali ke Daftar"><i class="bi bi-arrow-left-circle-fill"></i></a> Pembiasaan Positif Pagi (PPP)';
 
     $this->load->view('components/header', [
@@ -186,6 +186,27 @@
                     <span class="badge bg-primary rounded-pill"><?= count($siswa) ?> Siswa</span>
                 </div>
                 <div class="card-body p-0">
+                    <?php 
+                    $siswa_piket_count = 0;
+                    if (isset($piket_kesiangan_map)) {
+                        foreach ($siswa as $s) {
+                            if (isset($piket_kesiangan_map[$s->nim])) {
+                                $siswa_piket_count++;
+                            }
+                        }
+                    }
+                    ?>
+                    <?php if ($siswa_piket_count > 0): ?>
+                        <div class="mx-4 mt-3 mb-2 p-3 alert alert-warning border-0 rounded-4 shadow-sm d-flex align-items-center gap-3">
+                            <div class="bg-warning bg-opacity-25 p-2 rounded-circle text-dark fs-5">
+                                <i class="bi bi-clock-history"></i>
+                            </div>
+                            <div class="small">
+                                <strong>Info Kesiangan & MBG:</strong> Ada <strong><?= $siswa_piket_count ?> siswa</strong> kelas ini tercatat di piket karena terlambat. Siswa yang tertahan di piket tetap hadir di sekolah dan <strong>berhak mendapatkan MBG (Makan Bergizi Gratis)</strong>.
+                            </div>
+                        </div>
+                    <?php endif; ?>
+
                     <form action="<?= base_url('absensi_ppp/simpan_absen') ?>" method="post">
                         <input type="hidden" name="jadwal_id" value="<?= $jadwal->id ?>">
                         <input type="hidden" name="tanggal" value="<?= $tanggal ?>">
@@ -211,7 +232,14 @@
                                         <td class="ps-4 fw-bold text-muted"><?= $no++ ?></td>
                                         <td>
                                             <div class="fw-bold text-dark"><?= htmlspecialchars($s->nama) ?></div>
-                                            <div class="small text-muted"><?= htmlspecialchars($s->nim) ?></div>
+                                            <div class="d-flex align-items-center gap-2 flex-wrap">
+                                                <span class="small text-muted"><?= htmlspecialchars($s->nim) ?></span>
+                                                <?php if (isset($piket_kesiangan_map[$s->nim])): ?>
+                                                    <span class="badge bg-warning bg-opacity-25 text-dark border border-warning rounded-pill px-2 py-0" style="font-size: 0.72rem;" title="<?= htmlspecialchars($piket_kesiangan_map[$s->nim]) ?>">
+                                                        <i class="bi bi-clock-history text-warning me-1"></i>Tertahan di Piket (Berhak MBG)
+                                                    </span>
+                                                <?php endif; ?>
+                                            </div>
                                         </td>
                                         <td><?= strtoupper(substr(trim($s->jenis_kelamin),0,1)) ?></td>
                                         <td class="text-center">
@@ -245,9 +273,53 @@
                                 </tbody>
                             </table>
                         </div>
-                        <div class="p-4 border-top bg-light text-end" style="border-bottom-left-radius: 16px; border-bottom-right-radius: 16px;">
+
+                        <?php
+                        $val_poe_jml = isset($poeibu_kelas['jumlah_siswa_ikut']) ? (int) $poeibu_kelas['jumlah_siswa_ikut'] : 0;
+                        $val_poe_nom = isset($poeibu_kelas['total_nominal']) ? (int) $poeibu_kelas['total_nominal'] : 0;
+                        $val_poe_ket = isset($poeibu_kelas['keterangan']) ? (string) $poeibu_kelas['keterangan'] : '';
+                        ?>
+                        <!-- Input Akumulasi Gerakan Rereongan Poe Ibu Per Kelas -->
+                        <div class="m-4 p-3 p-md-4 rounded-4 border" style="background: linear-gradient(135deg, #f0fdf4 0%, #ecfeff 100%);">
+                            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                                <div>
+                                    <h6 class="fw-bold text-success-emphasis mb-0"><i class="bi bi-coin text-warning me-1"></i> Akumulasi Rereongan Poe Ibu Kelas (Sukarela)</h6>
+                                    <div class="text-muted" style="font-size: 0.78rem;">Inputkan total akumulasi per kelas (standar Rp 1.000/siswa hadir, sukarela tidak memaksa).</div>
+                                </div>
+                                <div class="d-flex flex-wrap gap-2">
+                                    <button type="button" class="btn btn-sm btn-outline-success rounded-pill fw-semibold" onclick="poeibuIsiSesuaiHadir()">
+                                        <i class="bi bi-people-fill me-1"></i> Hitung Sesuai Siswa Hadir
+                                    </button>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill fw-semibold" onclick="poeibuKosongkanKelas()">
+                                        Rp 0
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="row g-3">
+                                <div class="col-md-4">
+                                    <label class="form-label small fw-bold text-dark mb-1">Jumlah Siswa Ikut (Opsional)</label>
+                                    <input type="number" class="form-control rounded-3" id="poeibuJumlahSiswa" name="poeibu_jumlah_siswa" min="0" value="<?= $val_poe_jml ?>" placeholder="0">
+                                </div>
+                                <div class="col-md-4">
+                                    <label class="form-label small fw-bold text-dark mb-1">Total Terkumpul Kelas (Rp)</label>
+                                    <div class="input-group">
+                                        <span class="input-group-text bg-white fw-bold text-success">Rp</span>
+                                        <input type="number" class="form-control fw-bold text-success" id="poeibuTotalNominal" name="poeibu_total_nominal" min="0" step="500" value="<?= $val_poe_nom ?>" placeholder="0" oninput="updatePoeibuTotal()">
+                                    </div>
+                                </div>
+                                <div class="col-md-4">
+                                    <label class="form-label small fw-bold text-dark mb-1">Catatan (Opsional)</label>
+                                    <input type="text" class="form-control rounded-3" name="poeibu_keterangan" value="<?= htmlspecialchars($val_poe_ket) ?>" placeholder="Contoh: Kas Poe Ibu kelas pagi">
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="p-4 border-top bg-light d-flex flex-wrap justify-content-between align-items-center gap-2" style="border-bottom-left-radius: 16px; border-bottom-right-radius: 16px;">
+                            <div class="small fw-semibold text-dark" id="poeibuFooterSummary">
+                                <i class="bi bi-coin text-warning me-1"></i> Akumulasi Poe Ibu kelas: <b class="text-success">Rp <?= number_format($val_poe_nom, 0, ',', '.') ?></b>
+                            </div>
                             <button type="submit" class="btn btn-primary rounded-pill px-5 fw-bold shadow-sm">
-                                <i class="bi bi-save me-2"></i> Simpan Absensi
+                                <i class="bi bi-save me-2"></i> Simpan Absensi &amp; Poe Ibu
                             </button>
                         </div>
                     </form>
@@ -439,6 +511,34 @@
             btnSubmit.html(ogText).prop('disabled', false);
         });
     }
+
+    function poeibuIsiSesuaiHadir() {
+        let hadirCount = 0;
+        document.querySelectorAll('input[type="radio"][value="Hadir"]:checked').forEach(() => hadirCount++);
+        const jmlInp = document.getElementById('poeibuJumlahSiswa');
+        const nomInp = document.getElementById('poeibuTotalNominal');
+        if (jmlInp) jmlInp.value = hadirCount;
+        if (nomInp) nomInp.value = hadirCount * 1000;
+        updatePoeibuTotal();
+    }
+
+    function poeibuKosongkanKelas() {
+        const jmlInp = document.getElementById('poeibuJumlahSiswa');
+        const nomInp = document.getElementById('poeibuTotalNominal');
+        if (jmlInp) jmlInp.value = 0;
+        if (nomInp) nomInp.value = 0;
+        updatePoeibuTotal();
+    }
+
+    function updatePoeibuTotal() {
+        const nomInp = document.getElementById('poeibuTotalNominal');
+        const total = nomInp ? (parseInt(nomInp.value, 10) || 0) : 0;
+        const fmt = 'Rp ' + total.toLocaleString('id-ID');
+        const foot = document.getElementById('poeibuFooterSummary');
+        if (foot) foot.innerHTML = '<i class="bi bi-coin text-warning me-1"></i> Akumulasi Poe Ibu kelas: <b class="text-success">' + fmt + '</b>';
+    }
+
+    document.addEventListener('DOMContentLoaded', updatePoeibuTotal);
 </script>
 
 <!-- Modal Kelengkapan -->

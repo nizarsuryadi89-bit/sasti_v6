@@ -61,15 +61,22 @@
         <style>
             .navbar,
             nav,
+            .sidebar,
+            .sidebar-backdrop,
+            .sidebar-overlay,
+            .top-header,
+            .mobile-header,
+            #sidebar,
             .nav-spacer,
             .mobile-dock {
                 display: none !important;
             }
 
             body {
+                padding-left: 0 !important;
                 padding-top: 0 !important;
                 padding-bottom: 0 !important;
-                background: #fff !important;
+                background: #f8fafc !important;
             }
 
             .container-fluid,
@@ -77,6 +84,7 @@
             .main-content {
                 padding-top: 1rem !important;
                 margin-top: 0 !important;
+                margin-left: 0 !important;
             }
         </style>
     <?php endif; ?>
@@ -590,17 +598,29 @@
     <?php
     $user_id = $this->session->userdata('user_id');
     $lvl = $this->session->userdata('level');
+    $user_foto_top = '';
+    if ($user_id && !in_array($lvl, ['siswa', 'orangtua', 'kantin', 'kasir'], TRUE)) {
+        $CI =& get_instance();
+        $guru_top = null;
+        $username = $this->session->userdata('username');
+        if ($username) {
+            $guru_top = $CI->db->select('foto')->get_where('tbl_guru', ['guru_nip' => $username])->row();
+        }
+        if (!$guru_top && $this->session->userdata('guru_id')) {
+            $guru_top = $CI->db->select('foto')->get_where('tbl_guru', ['guru_id' => $this->session->userdata('guru_id')])->row();
+        }
+        if ($guru_top && !empty($guru_top->foto)) {
+            $foto_filename = basename((string) $guru_top->foto);
+            $foto_path = FCPATH . 'assets/foto_guru/' . $foto_filename;
+            if (is_file($foto_path)) {
+                $user_foto_top = base_url('assets/foto_guru/' . rawurlencode($foto_filename));
+            }
+        }
+    }
+
     if ($user_id && $lvl != 'siswa' && $lvl != 'orangtua' && $lvl != 'kantin' && $lvl != 'kasir'):
         ?>
         <?php
-        $user_foto_top = '';
-        if ($this->session->userdata('level') == 'guru' && $this->session->userdata('guru_id')) {
-            $CI =& get_instance();
-            $guru_top = $CI->db->select('foto')->get_where('tbl_guru', ['guru_id' => $this->session->userdata('guru_id')])->row();
-            if ($guru_top && !empty($guru_top->foto)) {
-                $user_foto_top = base_url('assets/foto_guru/' . $guru_top->foto);
-            }
-        }
         $c_role = $this->session->userdata('current_role') ?: $this->session->userdata('level');
         ?>
         <!-- Mobile Header (Visible only on small screens) -->
@@ -610,7 +630,10 @@
                     style="height: 30px; object-fit: contain;">
             </a>
             
-            <div class="d-flex align-items-center gap-3">
+            <div class="d-flex align-items-center gap-2 gap-sm-3">
+                <!-- DM Inbox Mobile -->
+                <?php $this->load->view('components/pesan_navbar_dropdown'); ?>
+
                 <div class="dropdown">
                     <a href="#" class="d-flex align-items-center gap-2 text-decoration-none dropdown-toggle"
                         data-bs-toggle="dropdown" aria-expanded="false" style="color: inherit;">
@@ -798,23 +821,8 @@
                     </ul>
                 </div>
 
-                <!-- DM Inbox (Guru/Admin) -->
-                <?php if ($this->session->userdata('level') == 'guru' || $this->session->userdata('level') == 'admin' || $this->session->userdata('level') == 'superadmin'): 
-                    $CI =& get_instance();
-                    $CI->load->model('Pesan_model');
-                    $unread_dm = $CI->Pesan_model->count_unread_guru($this->session->userdata('username'));
-                ?>
-                <button type="button" data-bs-toggle="modal" data-bs-target="#modalInboxGuru"
-                    class="btn btn-light rounded-circle border p-2 position-relative d-none d-md-flex align-items-center justify-content-center"
-                    style="width: 38px; height: 38px;">
-                    <i class="bi bi-envelope-paper-fill text-secondary"></i>
-                    <?php if ($unread_dm > 0): ?>
-                        <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger" style="font-size: 0.65rem; margin-top: 6px; margin-left: -10px;">
-                            <?= $unread_dm ?>
-                        </span>
-                    <?php endif; ?>
-                </button>
-                <?php endif; ?>
+                <!-- DM Inbox (Pesan Masuk) -->
+                <?php $this->load->view('components/pesan_navbar_dropdown'); ?>
 
                 <!-- Location -->
                 <?php
@@ -907,14 +915,7 @@
             <?php if ($this->session->userdata('user_id')): ?>
                 <div class="sidebar-profile">
                     <?php
-                    $user_foto = '';
-                    if ($this->session->userdata('level') == 'guru' && $this->session->userdata('guru_id')) {
-                        $CI =& get_instance();
-                        $guru = $CI->db->select('foto')->get_where('tbl_guru', ['guru_id' => $this->session->userdata('guru_id')])->row();
-                        if ($guru && !empty($guru->foto)) {
-                            $user_foto = base_url('assets/foto_guru/' . $guru->foto);
-                        }
-                    }
+                    $user_foto = $user_foto_top;
                     ?>
 
                     <?php if (!empty($user_foto)): ?>
@@ -1004,36 +1005,49 @@
 
 
                 
+                $current_user_id  = (string) ($this->session->userdata('user_id') ?? '');
+                $current_username = (string) ($this->session->userdata('username') ?? '');
+
+                $has_user_direct_grant = function ($item, $uid, $uname) {
+                    $user_array = array_filter(array_map('trim', explode(',', (string) ($item->akses_users ?? ''))), 'strlen');
+                    if ($uid !== '' && in_array($uid, $user_array, true)) {
+                        return true;
+                    }
+                    if ($uname !== '' && in_array($uname, $user_array, true)) {
+                        return true;
+                    }
+                    return false;
+                };
+
+                $has_menu_access = function ($item, $roles_to_check, $uid, $uname) use ($has_user_direct_grant) {
+                    $akses_array = array_filter(array_map('trim', explode(',', (string) ($item->akses_role ?? ''))), 'strlen');
+                    foreach ($roles_to_check as $r) {
+                        if (in_array(trim((string) $r), $akses_array, true)) {
+                            return true;
+                        }
+                    }
+                    return $has_user_direct_grant($item, $uid, $uname);
+                };
+
                 // Fetch Menus
                 $menus = $this->db->query("SELECT * FROM tbl_menu WHERE is_active = 1 ORDER BY urutan ASC")->result();
                 
                 $current_kategori = '';
                 
                 foreach ($menus as $m) {
-                    // Check access
-                    $akses_array = explode(',', $m->akses_role);
-                    $has_access = false;
-                    foreach ($user_roles as $r) {
-                        if (in_array(trim($r), $akses_array)) {
-                            $has_access = true;
-                            break;
-                        }
-                    }
-                    if (!$has_access) continue;
-                    
-                    // Print Category if changed
-                    if ($m->kategori != $current_kategori && !empty($m->kategori)) {
-                        $current_kategori = $m->kategori;
-                        if ($current_kategori == 'MAIN NAVIGATION') {
-                            echo '<div class="sidebar-heading">MAIN NAVIGATION</div>';
-                        } else {
-                            echo '<div class="sidebar-heading mt-4">'.$current_kategori.'</div>';
-                        }
-                    }
-                    
-                    // Check if it is a dropdown or single link
+                    $parent_access = $has_menu_access($m, $user_roles, $current_user_id, $current_username);
+
                     if ($m->url != '#') {
-                        // Single link
+                        if (!$parent_access) continue;
+
+                        if ($m->kategori != $current_kategori && !empty($m->kategori)) {
+                            $current_kategori = $m->kategori;
+                            if ($current_kategori == 'MAIN NAVIGATION') {
+                                echo '<div class="sidebar-heading">MAIN NAVIGATION</div>';
+                            } else {
+                                echo '<div class="sidebar-heading mt-4">'.$current_kategori.'</div>';
+                            }
+                        }
                         ?>
                         <li class="sidebar-item">
                             <a class="sidebar-link" href="<?= base_url($m->url) ?>">
@@ -1042,25 +1056,31 @@
                         </li>
                         <?php
                     } else {
-                        // Dropdown
                         $submenus = $this->db->query("SELECT * FROM tbl_submenu WHERE menu_id = {$m->id} AND is_active = 1 ORDER BY urutan ASC")->result();
                         
                         $valid_submenus = [];
-                        foreach($submenus as $sub) {
-                            $sub_akses = explode(',', $sub->akses_role);
-                            $sub_access = false;
-                            foreach ($user_roles as $r) {
-                                if (in_array(trim($r), $sub_akses)) {
-                                    $sub_access = true;
-                                    break;
+                        foreach ($submenus as $sub) {
+                            if ($parent_access) {
+                                if ($has_menu_access($sub, $user_roles, $current_user_id, $current_username)) {
+                                    $valid_submenus[] = $sub;
                                 }
-                            }
-                            if ($sub_access) {
-                                $valid_submenus[] = $sub;
+                            } else {
+                                // Jika parent menu tidak dibuka untuk role user, tampilkan hanya submenu yang diberi akses perorangan
+                                if ($has_user_direct_grant($sub, $current_user_id, $current_username)) {
+                                    $valid_submenus[] = $sub;
+                                }
                             }
                         }
                         
                         if (count($valid_submenus) > 0) {
+                            if ($m->kategori != $current_kategori && !empty($m->kategori)) {
+                                $current_kategori = $m->kategori;
+                                if ($current_kategori == 'MAIN NAVIGATION') {
+                                    echo '<div class="sidebar-heading">MAIN NAVIGATION</div>';
+                                } else {
+                                    echo '<div class="sidebar-heading mt-4">'.$current_kategori.'</div>';
+                                }
+                            }
                             $collapseId = 'collapseMenu_' . $m->id;
                             ?>
                             <li class="sidebar-item sidebar-dropdown">
@@ -1118,35 +1138,39 @@
                     }
                 }
 
-                // Menu Khusus: Monitoring KBM untuk Kurikulum, Wakasek, & Administrator
-                $kuri_roles = ['kurikulum', 'wakasek', 'admin', 'administrator', 'superadmin', 'kepsek'];
-                $cur_role = $this->session->userdata('current_role') ?: $level;
-                $all_roles = $this->session->userdata('roles') ?: [];
-                if (in_array($cur_role, $kuri_roles) || in_array($level, $kuri_roles) || array_intersect($all_roles, $kuri_roles)) {
+                // Menu Monitoring KBM Guru dikelola melalui tbl_submenu (Setting Menu)
+                ?>
+
+                <?php
+                // Menu Kurikulum Center (Tampil untuk dewan guru, kurikulum, & manajemen sekolah)
+                $kc_roles = ['guru', 'guru_umum', 'kurikulum', 'wakasek', 'admin', 'administrator', 'superadmin', 'kepsek'];
+                $cur_role_kc = $this->session->userdata('current_role') ?: $level;
+                $all_roles_kc = $this->session->userdata('roles') ?: [];
+
+                $already_in_menus = false;
+                if (!empty($menus)) {
+                    foreach ($menus as $m_item) {
+                        if ($m_item->url == 'kurikulum' || strtolower($m_item->title) == 'kurikulum center') {
+                            $already_in_menus = true;
+                            break;
+                        }
+                    }
+                }
+
+                if (!$already_in_menus && (in_array($cur_role_kc, $kc_roles) || in_array($level, $kc_roles) || array_intersect($all_roles_kc, $kc_roles))) {
+                    $is_kc_active = ($this->uri->segment(1) == 'kurikulum');
                     ?>
+                    <div class="sidebar-heading mt-3 text-primary" style="font-size: 0.72rem; letter-spacing: 0.05em;">KURIKULUM</div>
                     <li class="sidebar-item">
-                        <a class="sidebar-link <?= ($this->uri->segment(1) == 'kbm' && $this->uri->segment(2) == 'monitoring') ? 'active' : '' ?>" href="<?= base_url('kbm/monitoring') ?>">
-                            <i class="bi bi-broadcast text-info"></i> Monitoring KBM Guru
+                        <a class="sidebar-link <?= $is_kc_active ? 'active' : '' ?>" href="<?= base_url('kurikulum') ?>">
+                            <i class="bi bi-mortarboard-fill text-primary"></i> Kurikulum Center
                         </a>
                     </li>
                     <?php
                 }
                 ?>
 
-                <?php
-                // Existing deployments may not have the optional Sarpras module yet.
-                // Keep its permission check when installed, and omit its menu otherwise.
-                if (is_file(APPPATH . 'libraries/Sarpras_access.php') &&
-                    is_file(APPPATH . 'config/sarpras.php') &&
-                    is_file(VIEWPATH . 'sarpras/partials/sidebar.php')) {
-                    // Libraries loaded inside a view belong to the controller instance.
-                    $sarpras_ci =& get_instance();
-                    $sarpras_ci->load->library('Sarpras_access');
-                    $this->load->view('sarpras/partials/sidebar', [
-                        'sarpras_menu' => $sarpras_ci->sarpras_access->menu_items()
-                    ]);
-                }
-                ?>
+                <!-- Menu Sarpras dikelola dinamis melalui tbl_menu & tbl_submenu (Setting Menu) -->
 
                 <!-- Account Actions -->
                 <li class="sidebar-item">

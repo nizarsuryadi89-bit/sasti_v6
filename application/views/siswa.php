@@ -252,36 +252,55 @@ $my_guru_id = $this->session->userdata('guru_id');
         }
     }
 
-    /* Styling untuk Filter Combo Box */
+    /* Styling untuk Filter Combo Box & Search Box Sesuai Mockup */
+    .search-box-wrapper {
+        border: 1px solid #cbd5e1;
+        transition: all 0.25s ease;
+    }
+
+    .search-box-wrapper:focus-within {
+        border-color: #4f46e5 !important;
+        box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.15) !important;
+    }
+
     #filterKelasSelect,
     #filterRombelSelect {
-        border: 2px solid #e2e8f0;
-        border-radius: 12px;
-        padding: 0.75rem 1rem;
+        border: 1px solid #cbd5e1;
+        border-radius: 50rem;
+        padding: 0.5rem 2.25rem 0.5rem 1.25rem;
         font-weight: 600;
-        color: var(--p-dark);
+        color: #334155;
         background-color: white;
-        transition: all 0.3s;
+        transition: all 0.25s ease;
         cursor: pointer;
     }
 
     #filterKelasSelect:hover,
     #filterRombelSelect:hover {
-        border-color: var(--p-primary);
-        box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.1);
+        border-color: #94a3b8;
     }
 
     #filterKelasSelect:focus,
     #filterRombelSelect:focus {
-        border-color: var(--p-primary);
-        box-shadow: 0 0 0 4px rgba(79, 70, 229, 0.15);
+        border-color: #4f46e5 !important;
+        box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.15) !important;
         outline: none;
     }
 
-    #filterKelasSelect option,
-    #filterRombelSelect option {
-        padding: 0.75rem;
-        font-weight: 600;
+    #btnResetFilter {
+        border: 1px solid #cbd5e1 !important;
+        border-radius: 50rem;
+        transition: all 0.25s ease;
+    }
+
+    #btnResetFilter:hover {
+        background-color: #f1f5f9 !important;
+        border-color: #94a3b8 !important;
+        color: #0f172a !important;
+    }
+
+    .dataTables_filter {
+        display: none !important;
     }
 </style>
 
@@ -290,47 +309,49 @@ $my_guru_id = $this->session->userdata('guru_id');
     <?php
     ob_start();
     ?>
-    <button type="button" class="btn btn-premium btn-light border shadow-sm text-dark" data-bs-toggle="modal"
-        data-bs-target="#modalSOP">
-        <i class="bi bi-info-circle-fill text-primary"></i> Panduan SOP
+    <button type="button" class="btn btn-light bg-white border-0 shadow-sm rounded-pill px-3 py-2 fw-semibold text-dark d-flex align-items-center gap-2" data-bs-toggle="modal" data-bs-target="#modalSOP" style="font-size: 0.85rem;">
+        <i class="bi bi-question-circle-fill text-primary fs-6"></i> Panduan SOP
     </button>
     <?php if ($this->session->userdata('level') == 'administrator'): ?>
-        <a href="<?= site_url('siswa/export_siswa_excel') ?>"
-            class="btn btn-premium btn-light text-primary border-0 shadow-sm" id="btnExportExcel">
-            <i class="bi bi-file-earmark-excel-fill"></i> Export Excel
-        </a>
-        <button type="button" class="btn btn-premium btn-light text-dark border-0 shadow-sm"
-            data-bs-toggle="modal" data-bs-target="#modalCetakPasFoto">
-            <i class="bi bi-images text-danger"></i> Cetak Pas Foto 3x4
-        </button>
-        <button type="button" class="btn btn-premium btn-light text-dark border-0 shadow-sm"
-            data-bs-toggle="modal" data-bs-target="#modalCetakQR">
-            <i class="bi bi-printer-fill text-primary"></i> Cetak Data QR
-        </button>
-        <button type="button" class="btn btn-premium btn-light text-dark border-0 shadow-sm"
-            data-bs-toggle="modal" data-bs-target="#modalDownloadQR">
-            <i class="bi bi-download text-primary"></i> Download Semua QR
-        </button>
-        <button type="button" class="btn btn-premium btn-light text-success border-0 shadow-sm"
-            data-bs-toggle="modal" data-bs-target="#modalImportSiswa">
-            <i class="bi bi-file-earmark-arrow-up-fill"></i> Import Excel
-        </button>
-        <button type="button" class="btn btn-premium btn-success text-white border-0 shadow-sm"
-            id="btnLuluskanMasal">
-            <i class="bi bi-mortarboard-fill"></i> Luluskan Masal
-        </button>
-        <button type="button" class="btn btn-premium btn-primary text-white border-0 shadow-sm"
-            id="btnBukuIndukMasal">
-            <i class="bi bi-journal-album"></i> Cetak Buku Induk Masal
-        </button>
-        <a href="<?= site_url('siswa/kartu_siswa') ?>" class="btn btn-premium btn-light border shadow-sm text-dark">
-            <i class="bi bi-card-text text-primary"></i> Kartu
-        </a>
-        <a href="<?= site_url('siswa/update_rfid') ?>" class="btn btn-premium btn-light border shadow-sm text-dark">
-            <i class="bi bi-credit-card-2-front text-primary"></i> RFID
-        </a>
-        <button type="button" class="btn btn-premium btn-light text-primary border-0 shadow-sm"
-            data-bs-toggle="modal" data-bs-target="#modalTambahSiswa">
+        <!-- Dropdown Cetak & QR -->
+        <div class="dropdown">
+            <button class="btn btn-light bg-white border-0 shadow-sm rounded-pill px-3 py-2 fw-semibold text-dark dropdown-toggle d-flex align-items-center gap-2" type="button" data-bs-toggle="dropdown" aria-expanded="false" style="font-size: 0.85rem;">
+                <i class="bi bi-printer-fill text-primary"></i> Cetak & QR
+            </button>
+            <ul class="dropdown-menu dropdown-menu-end shadow rounded-4 border-0 p-2" style="font-size: 0.85rem;">
+                <li><a class="dropdown-item rounded-3 py-2" href="javascript:void(0)" data-bs-toggle="modal" data-bs-target="#modalCetakQR"><i class="bi bi-qr-code text-primary me-2"></i> Cetak Data QR</a></li>
+                <li><a class="dropdown-item rounded-3 py-2" href="javascript:void(0)" data-bs-toggle="modal" data-bs-target="#modalCetakPasFoto"><i class="bi bi-images text-danger me-2"></i> Cetak Pas Foto 3x4</a></li>
+                <li><a class="dropdown-item rounded-3 py-2" href="javascript:void(0)" id="btnBukuIndukMasal"><i class="bi bi-journal-album text-warning me-2"></i> Cetak Buku Induk Masal</a></li>
+                <li><a class="dropdown-item rounded-3 py-2" href="javascript:void(0)" data-bs-toggle="modal" data-bs-target="#modalDownloadQR"><i class="bi bi-download text-info me-2"></i> Download Semua QR</a></li>
+                <li><hr class="dropdown-divider"></li>
+                <li><a class="dropdown-item rounded-3 py-2" href="<?= site_url('siswa/kartu_siswa') ?>"><i class="bi bi-card-text text-success me-2"></i> Cetak Kartu Siswa</a></li>
+            </ul>
+        </div>
+
+        <!-- Dropdown Data Excel -->
+        <div class="dropdown">
+            <button class="btn btn-light bg-white border-0 shadow-sm rounded-pill px-3 py-2 fw-semibold text-dark dropdown-toggle d-flex align-items-center gap-2" type="button" data-bs-toggle="dropdown" aria-expanded="false" style="font-size: 0.85rem;">
+                <i class="bi bi-file-earmark-excel-fill text-success"></i> Data Excel
+            </button>
+            <ul class="dropdown-menu dropdown-menu-end shadow rounded-4 border-0 p-2" style="font-size: 0.85rem;">
+                <li><a class="dropdown-item rounded-3 py-2" href="<?= site_url('siswa/export_siswa_excel') ?>" id="btnExportExcel"><i class="bi bi-file-earmark-arrow-down-fill text-success me-2"></i> Export Excel</a></li>
+                <li><a class="dropdown-item rounded-3 py-2" href="javascript:void(0)" data-bs-toggle="modal" data-bs-target="#modalImportSiswa"><i class="bi bi-file-earmark-arrow-up-fill text-primary me-2"></i> Import Excel</a></li>
+            </ul>
+        </div>
+
+        <!-- Dropdown Fitur & Masal -->
+        <div class="dropdown">
+            <button class="btn btn-light bg-white border-0 shadow-sm rounded-pill px-3 py-2 fw-semibold text-dark dropdown-toggle d-flex align-items-center gap-2" type="button" data-bs-toggle="dropdown" aria-expanded="false" style="font-size: 0.85rem;">
+                <i class="bi bi-grid-fill text-secondary"></i> Fitur & Masal
+            </button>
+            <ul class="dropdown-menu dropdown-menu-end shadow rounded-4 border-0 p-2" style="font-size: 0.85rem;">
+                <li><a class="dropdown-item rounded-3 py-2" href="javascript:void(0)" id="btnLuluskanMasal"><i class="bi bi-mortarboard-fill text-success me-2"></i> Luluskan Masal</a></li>
+                <li><a class="dropdown-item rounded-3 py-2" href="<?= site_url('siswa/update_rfid') ?>"><i class="bi bi-credit-card-2-front text-primary me-2"></i> Update RFID</a></li>
+            </ul>
+        </div>
+
+        <!-- Tambah Siswa Button -->
+        <button type="button" class="btn btn-primary rounded-pill px-3 py-2 fw-bold text-white shadow-sm d-flex align-items-center gap-2" data-bs-toggle="modal" data-bs-target="#modalTambahSiswa" style="background-color: #0066ff; border-color: #0066ff; font-size: 0.85rem;">
             <i class="bi bi-plus-circle-fill"></i> Tambah Siswa
         </button>
     <?php endif; ?>
@@ -340,22 +361,27 @@ $my_guru_id = $this->session->userdata('guru_id');
     $this->load->view('components/header', [
         'title' => 'Manajemen Data Siswa 🎓',
         'subtitle' => 'Kelola informasi murid, presensi wajah, dan database akademik.',
-        'actions' => '<div class="d-flex gap-2 flex-wrap justify-content-md-end">' . $header_actions . '</div>'
+        'actions' => '<div class="d-flex gap-2 flex-wrap justify-content-md-end align-items-center">' . $header_actions . '</div>'
     ]);
     ?>
 
 
-    <!-- Filter Kelas dengan Combo Box -->
-    <div class="p-card mb-4 border-0 shadow-sm">
+    <!-- Search & Filter Bar Sesuai Mockup Gambar -->
+    <div class="p-card mb-4 border-0 shadow-sm bg-white" style="border-radius: 16px;">
         <div class="card-body p-3">
-            <div class="row align-items-center g-3">
-                <div class="col-12 col-md-auto">
-                    <div class="d-flex align-items-center text-primary fw-bold">
-                        <i class="bi bi-funnel-fill fs-5 me-2"></i> Filter Data:
-                    </div>
+            <div class="d-flex align-items-center flex-wrap gap-3">
+                <!-- Search Box dengan Icon & Tombol Cari di Dalam -->
+                <div class="search-box-wrapper d-flex align-items-center bg-white border rounded-pill px-2 py-1 shadow-none" style="flex: 1 1 320px; max-width: 440px; border-color: #cbd5e1 !important;">
+                    <i class="bi bi-search text-primary ms-2 fs-6"></i>
+                    <input type="text" id="cariSiswaInput" class="form-control border-0 bg-transparent shadow-none ps-2 pe-2" placeholder="Cari nama, NIS, NIK, alamat..." style="font-size: 0.9rem;">
+                    <button class="btn btn-primary rounded-pill px-3 py-1 fw-semibold text-white d-flex align-items-center gap-1 shadow-sm" type="button" id="btnCariSiswa" style="background-color: #4338ca; border-color: #4338ca; font-size: 0.85rem;">
+                        <i class="bi bi-search"></i> Cari
+                    </button>
                 </div>
-                <div class="col-6 col-md-3">
-                    <select id="filterKelasSelect" class="form-select bg-light border-0 fw-semibold text-secondary">
+
+                <!-- Dropdown Tingkat -->
+                <div style="min-width: 170px;">
+                    <select id="filterKelasSelect" class="form-select rounded-pill border fw-semibold text-dark shadow-none" style="border-color: #cbd5e1 !important; font-size: 0.9rem; padding: 0.5rem 2rem 0.5rem 1.25rem;">
                         <option value="semua" selected>Semua Tingkat</option>
                         <option value="x">Kelas X</option>
                         <option value="xi">Kelas XI</option>
@@ -363,24 +389,35 @@ $my_guru_id = $this->session->userdata('guru_id');
                     </select>
                 </div>
 
-                <div class="col-6 col-md-4">
-                    <select id="filterRombelSelect" class="form-select bg-light border-0 fw-semibold text-secondary">
+                <!-- Dropdown Rombel -->
+                <div style="min-width: 190px;">
+                    <select id="filterRombelSelect" class="form-select rounded-pill border fw-semibold text-dark shadow-none" style="border-color: #cbd5e1 !important; font-size: 0.9rem; padding: 0.5rem 2rem 0.5rem 1.25rem;">
                         <option value="semua" selected>Semua Rombel</option>
                         <?php if (!empty($rombel)): ?>
-                            <?php foreach ($rombel as $r): ?>
-                                <option value="<?= htmlspecialchars($r->rombel_nama) ?>"
-                                    data-tingkat="<?= strtolower(substr($r->rombel_nama, 0, strpos($r->rombel_nama, ' ') !== false ? strpos($r->rombel_nama, ' ') : 3)) ?>">
-                                    <?= htmlspecialchars($r->rombel_nama) ?>
+                            <?php foreach ($rombel as $r): 
+                                $opt_nama = trim($r->rombel_nama);
+                                $opt_up = strtoupper($opt_nama);
+                                $opt_tingkat = '';
+                                if (strpos($opt_up, 'XII') === 0 || strpos($opt_up, '12') === 0) $opt_tingkat = 'xii';
+                                elseif (strpos($opt_up, 'XI') === 0 || strpos($opt_up, '11') === 0) $opt_tingkat = 'xi';
+                                elseif (strpos($opt_up, 'X') === 0 || strpos($opt_up, '10') === 0) $opt_tingkat = 'x';
+                            ?>
+                                <option value="<?= htmlspecialchars($opt_nama) ?>"
+                                    data-tingkat="<?= $opt_tingkat ?>">
+                                    <?= htmlspecialchars($opt_nama) ?>
                                 </option>
                             <?php endforeach; ?>
                         <?php endif; ?>
                     </select>
                 </div>
 
-                <div class="col-12 col-md-auto ms-auto">
-                    <button type="button" id="btnResetFilter"
-                        class="btn btn-light border shadow-sm rounded-pill px-4 fw-semibold text-secondary w-100">
-                        <i class="bi bi-arrow-counterclockwise me-1"></i> Reset Filter
+                <!-- Total Siswa Badge & Reset Button -->
+                <div class="d-flex align-items-center gap-2 ms-auto">
+                    <span class="badge bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25 rounded-pill px-3 py-2 fw-bold d-flex align-items-center gap-1" style="font-size: 0.85rem;" id="badgeTotalSiswa" title="Total Siswa Terfilter">
+                        <i class="bi bi-people-fill"></i> <span id="countTotalSiswa"><?= number_format(!empty($siswa) ? count($siswa) : 0, 0, ',', '.') ?></span>
+                    </span>
+                    <button type="button" id="btnResetFilter" class="btn btn-light bg-white border rounded-pill px-3 py-2 fw-semibold text-secondary shadow-none d-flex align-items-center gap-1" style="border-color: #cbd5e1 !important; font-size: 0.85rem;">
+                        <i class="bi bi-arrow-counterclockwise"></i> Reset
                     </button>
                 </div>
             </div>
@@ -411,9 +448,16 @@ $my_guru_id = $this->session->userdata('guru_id');
                     <tbody>
                         <?php if (!empty($siswa)): ?>
                             <?php $no = 1;
-                            foreach ($siswa as $row): ?>
-                                <tr data-rombel="<?= strtolower(htmlspecialchars(isset($row->rombel_nama) ? $row->rombel_nama : '', ENT_QUOTES)) ?>"
-                                    data-tingkat="<?= strtolower(substr($row->rombel_nama, 0, strpos($row->rombel_nama, ' ') !== false ? strpos($row->rombel_nama, ' ') : 3)) ?>">
+                            foreach ($siswa as $row): 
+                                $r_nama = trim(isset($row->rombel_nama) ? $row->rombel_nama : '');
+                                $r_up = strtoupper($r_nama);
+                                $r_tingkat = '';
+                                if (strpos($r_up, 'XII') === 0 || strpos($r_up, '12') === 0) $r_tingkat = 'xii';
+                                elseif (strpos($r_up, 'XI') === 0 || strpos($r_up, '11') === 0) $r_tingkat = 'xi';
+                                elseif (strpos($r_up, 'X') === 0 || strpos($r_up, '10') === 0) $r_tingkat = 'x';
+                            ?>
+                                <tr data-rombel="<?= strtolower(htmlspecialchars($r_nama, ENT_QUOTES)) ?>"
+                                    data-tingkat="<?= $r_tingkat ?>">
                                     <td class="text-center">
                                         <input type="checkbox" class="form-check-input check-siswa"
                                             value="<?= isset($row->nim) ? $row->nim : '' ?>">
@@ -453,6 +497,13 @@ $my_guru_id = $this->session->userdata('guru_id');
                                                 <div class="fw-semibold">
                                                     <?= htmlspecialchars(isset($row->nama) ? $row->nama : '', ENT_QUOTES) ?>
                                                 </div>
+                                                <?php if (!empty($row->belajarid_email)): ?>
+                                                    <div class="mt-1 d-flex align-items-center gap-1">
+                                                        <span class="badge bg-light text-primary border border-primary-subtle rounded-pill px-2 py-0.5 d-inline-flex align-items-center gap-1" style="font-size: 0.72rem; font-family: monospace;">
+                                                            <i class="bi bi-google text-primary" style="font-size: 0.65rem;"></i> <?= htmlspecialchars($row->belajarid_email) ?>
+                                                        </span>
+                                                    </div>
+                                                <?php endif; ?>
                                             </div>
                                         </div>
                                     </td>
@@ -1240,21 +1291,38 @@ $my_guru_id = $this->session->userdata('guru_id');
 
         // --- Rombel filter state (shared by DataTables & mobile) ---
         let activeRombelFilter = 'semua';
-        const siswaTableIds = ['tabel-siswa'];
-
         let activeTingkatFilter = 'semua';
+        const siswaTableIds = ['tabel-siswa'];
+        let siswaDataTable = null;
+
         if (typeof $ !== 'undefined' && $.fn.dataTable) {
             $.fn.dataTable.ext.search.push(function (settings, data, dataIndex) {
                 if (!siswaTableIds.includes(settings.nTable.id)) return true;
-                const api = new $.fn.dataTable.Api(settings);
-                const row = api.row(dataIndex).node();
-                if (!row) return true;
+                
+                let rowTingkat = '';
+                let rowRombel = '';
 
-                const rowTingkat = row.getAttribute('data-tingkat') || '';
-                const rowRombel = row.getAttribute('data-rombel') || '';
+                const row = settings.aoData && settings.aoData[dataIndex] ? settings.aoData[dataIndex].nTr : null;
+                if (row) {
+                    rowTingkat = (row.getAttribute('data-tingkat') || '').toLowerCase();
+                    rowRombel = (row.getAttribute('data-rombel') || '').trim().toLowerCase();
+                }
 
-                const matchTingkat = (activeTingkatFilter === 'semua') || (rowTingkat === activeTingkatFilter);
-                const matchRombel = (activeRombelFilter === 'semua') || (rowRombel === activeRombelFilter.toLowerCase());
+                if (!rowRombel && data && data[6]) {
+                    rowRombel = data[6].trim().toLowerCase();
+                }
+                if (!rowTingkat && rowRombel) {
+                    const up = rowRombel.toUpperCase();
+                    if (up.startsWith('XII') || up.startsWith('12')) rowTingkat = 'xii';
+                    else if (up.startsWith('XI') || up.startsWith('11')) rowTingkat = 'xi';
+                    else if (up.startsWith('X') || up.startsWith('10')) rowTingkat = 'x';
+                }
+
+                const targetTingkat = (activeTingkatFilter || 'semua').toLowerCase();
+                const targetRombel = (activeRombelFilter || 'semua').trim().toLowerCase();
+
+                const matchTingkat = (targetTingkat === 'semua') || (rowTingkat === targetTingkat);
+                const matchRombel = (targetRombel === 'semua') || (rowRombel === targetRombel);
 
                 return matchTingkat && matchRombel;
             });
@@ -1266,6 +1334,7 @@ $my_guru_id = $this->session->userdata('guru_id');
                 paging: true,
                 pageLength: 25,
                 lengthMenu: [[10, 25, 50, -1], [10, 25, 50, "Semua"]],
+                order: [],
                 language: {
                     search: "_INPUT_",
                     searchPlaceholder: "Cari siswa...",
@@ -1277,17 +1346,27 @@ $my_guru_id = $this->session->userdata('guru_id');
                     zeroRecords: "Tidak ada data yang cocok ditemukan"
                 },
                 responsive: true,
-                stateSave: true,
+                stateSave: false,
                 columnDefs: [
-                    { responsivePriority: 1, targets: 2 }, // Nama
-                    { responsivePriority: 2, targets: 6 }, // Aksi
-                    { responsivePriority: 3, targets: 1 }, // NIM
-                    { responsivePriority: 4, targets: 5 }  // Kelas
+                    { orderable: false, targets: [0, 9] }, // Checkbox and Kelola not sortable
+                    { responsivePriority: 1, targets: 3 }, // Nama Lengkap
+                    { responsivePriority: 2, targets: 9 }, // Kelola / Aksi
+                    { responsivePriority: 3, targets: 2 }, // NIS / NIK
+                    { responsivePriority: 4, targets: 6 }  // Kelas
                 ]
             };
 
             if (typeof $ !== 'undefined') {
-                if ($('#tabel-siswa').length) $('#tabel-siswa').DataTable(commonSettings);
+                if ($('#tabel-siswa').length) {
+                    siswaDataTable = $('#tabel-siswa').DataTable(commonSettings);
+                    siswaDataTable.on('draw', function () {
+                        const info = siswaDataTable.page.info();
+                        const countEl = document.getElementById('countTotalSiswa');
+                        if (countEl) {
+                            countEl.textContent = Number(info.recordsDisplay).toLocaleString('id-ID');
+                        }
+                    });
+                }
             } else {
                 console.warn('jQuery not loaded, skipping DataTable init');
             }
@@ -1730,22 +1809,26 @@ $my_guru_id = $this->session->userdata('guru_id');
         initDragAndDrop('drop-zone-tambah', 'foto', 'preview-tambah', 'remove-tambah');
         initDragAndDrop('drop-zone-edit', 'edit_foto', 'preview-edit', 'remove-edit');
 
-        // --- 5. Filter Combo Box Handler (Desktop & Mobile) ---
+        // --- 5. Filter Combo Box & Search Box Handler ---
         const filterKelasSelect = document.getElementById('filterKelasSelect');
         const filterRombelSelect = document.getElementById('filterRombelSelect');
         const btnResetFilter = document.getElementById('btnResetFilter');
+        const cariSiswaInput = document.getElementById('cariSiswaInput');
+        const btnCariSiswa = document.getElementById('btnCariSiswa');
 
         function updateRombelDropdown() {
             if (!filterKelasSelect || !filterRombelSelect) return;
-            const tingkat = filterKelasSelect.value;
+            const tingkat = (filterKelasSelect.value || 'semua').toLowerCase();
             Array.from(filterRombelSelect.options).forEach(opt => {
                 if (opt.value === 'semua') {
+                    opt.style.display = '';
                     opt.hidden = false;
                     opt.disabled = false;
                     return;
                 }
-                const optTingkat = opt.dataset.tingkat || '';
-                const visible = tingkat === 'semua' || optTingkat === tingkat;
+                const optTingkat = (opt.dataset.tingkat || '').toLowerCase();
+                const visible = (tingkat === 'semua') || (optTingkat === tingkat);
+                opt.style.display = visible ? '' : 'none';
                 opt.hidden = !visible;
                 opt.disabled = !visible;
             });
@@ -1757,55 +1840,52 @@ $my_guru_id = $this->session->userdata('guru_id');
         }
 
         function redrawAllDataTables() {
-            if (typeof $ === 'undefined' || !$.fn.DataTable) return;
-            siswaTableIds.forEach(id => {
-                const el = document.getElementById(id);
-                if (el && $.fn.DataTable.isDataTable(el)) {
-                    $(el).DataTable().columns.adjust().draw();
-                }
-            });
+            if (siswaDataTable) {
+                siswaDataTable.draw();
+            } else if (typeof $ !== 'undefined' && $.fn.DataTable.isDataTable('#tabel-siswa')) {
+                $('#tabel-siswa').DataTable().draw();
+            }
         }
-
-        function applyMobileRombelFilter() { }
 
         function applyRombelFilter() {
             activeRombelFilter = filterRombelSelect ? filterRombelSelect.value : 'semua';
             redrawAllDataTables();
-            applyMobileRombelFilter();
         }
 
-        function switchKelasTab(selectedKelas) {
-            document.querySelectorAll('.tab-pane').forEach(pane => {
-                pane.classList.remove('show', 'active');
-            });
-
-            let targetPane;
-            if (selectedKelas === 'semua') {
-                targetPane = document.getElementById('semua');
-            } else if (selectedKelas === 'x') {
-                targetPane = document.getElementById('kelas-x');
-            } else if (selectedKelas === 'xi') {
-                targetPane = document.getElementById('kelas-xi');
-            } else if (selectedKelas === 'xii') {
-                targetPane = document.getElementById('kelas-xii');
+        function doCustomSearch() {
+            const query = cariSiswaInput ? cariSiswaInput.value.trim() : '';
+            if (siswaDataTable) {
+                siswaDataTable.search(query).draw();
+            } else if (typeof $ !== 'undefined' && $.fn.DataTable.isDataTable('#tabel-siswa')) {
+                $('#tabel-siswa').DataTable().search(query).draw();
             }
+        }
 
-            if (targetPane) {
-                targetPane.classList.add('show', 'active');
-                const table = targetPane.querySelector('table');
-                if (table && typeof $ !== 'undefined' && $.fn.DataTable.isDataTable(table)) {
-                    $(table).DataTable().columns.adjust().draw();
+        if (cariSiswaInput) {
+            cariSiswaInput.addEventListener('input', doCustomSearch);
+            cariSiswaInput.addEventListener('keyup', function(e) {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    doCustomSearch();
                 }
-            }
+            });
+        }
+
+        if (btnCariSiswa) {
+            btnCariSiswa.addEventListener('click', function(e) {
+                e.preventDefault();
+                doCustomSearch();
+            });
         }
 
         if (filterKelasSelect) {
             filterKelasSelect.addEventListener('change', function () {
-                switchKelasTab(this.value);
+                activeTingkatFilter = this.value;
                 updateRombelDropdown();
                 applyRombelFilter();
             });
-            filterKelasSelect.dispatchEvent(new Event('change'));
+            activeTingkatFilter = filterKelasSelect.value;
+            updateRombelDropdown();
         }
 
         if (filterRombelSelect) {
@@ -1837,177 +1917,96 @@ $my_guru_id = $this->session->userdata('guru_id');
         }
 
         if (btnResetFilter) {
-            btnResetFilter.addEventListener('click', function () {
+            btnResetFilter.addEventListener('click', function (e) {
+                e.preventDefault();
+                if (cariSiswaInput) cariSiswaInput.value = '';
                 if (filterKelasSelect) filterKelasSelect.value = 'semua';
                 if (filterRombelSelect) filterRombelSelect.value = 'semua';
+                activeTingkatFilter = 'semua';
                 activeRombelFilter = 'semua';
                 updateRombelDropdown();
-                switchKelasTab('semua');
-                redrawAllDataTables();
-                applyMobileRombelFilter();
+                if (siswaDataTable) {
+                    siswaDataTable.search('').draw();
+                } else if (typeof $ !== 'undefined' && $.fn.DataTable.isDataTable('#tabel-siswa')) {
+                    $('#tabel-siswa').DataTable().search('').draw();
+                }
             });
         }
 
-        // Reset drop zones on modal close
-        document.getElementById('modalTambahSiswa').addEventListener('hidden.bs.modal', function () {
-            const preview = document.getElementById('preview-tambah');
-            const removeBtn = document.getElementById('remove-tambah');
-            const dropZone = document.getElementById('drop-zone-tambah');
-            if (preview) preview.style.display = 'none';
-            if (removeBtn) removeBtn.style.display = 'none';
-            if (dropZone) dropZone.style.borderColor = '#cbd5e1';
-            document.getElementById('formTambahSiswa').reset();
-            // Remove focus from any focused elements
-            if (document.activeElement) {
-                document.activeElement.blur();
-            }
-            // Return focus to the trigger button
-            const triggerBtn = document.querySelector('[data-bs-target="#modalTambahSiswa"]');
-            if (triggerBtn) {
-                triggerBtn.focus();
-            }
-
-        });
-
-                document.activeElement.blur();
-            }
-        });
-
-        // Handle modal close button focus issues
-        document.querySelectorAll('#modalTambahSiswa .btn-close').forEach(btn => {
-            btn.addEventListener('click', function () {
-                // Remove focus from close button before modal closes
-                this.blur();
+        // Focus & Modal Management on Close / Hide
+        const modalTambah = document.getElementById('modalTambahSiswa');
+        if (modalTambah) {
+            modalTambah.addEventListener('hidden.bs.modal', function () {
+                const preview = document.getElementById('preview-tambah');
+                const removeBtn = document.getElementById('remove-tambah');
+                const dropZone = document.getElementById('drop-zone-tambah');
+                if (preview) preview.style.display = 'none';
+                if (removeBtn) removeBtn.style.display = 'none';
+                if (dropZone) dropZone.style.borderColor = '#cbd5e1';
+                document.getElementById('formTambahSiswa').reset();
+                if (document.activeElement) {
+                    document.activeElement.blur();
+                }
+                const triggerBtn = document.querySelector('[data-bs-target="#modalTambahSiswa"]');
+                if (triggerBtn) {
+                    triggerBtn.focus();
+                }
             });
 
-            // Prevent focus on close button during modal transition
-            btn.addEventListener('focus', function () {
-                // If modal is in process of hiding, remove focus
-                const modal = this.closest('.modal');
-                if (modal && modal.classList.contains('fade')) {
-                    setTimeout(() => {
-                        if (this === document.activeElement) {
+            modalTambah.querySelectorAll('.btn-close').forEach(btn => {
+                btn.addEventListener('click', function () {
+                    this.blur();
+                });
+                btn.addEventListener('focus', function () {
+                    if (modalTambah.classList.contains('fade')) {
+                        setTimeout(() => {
+                            if (this === document.activeElement) {
+                                this.blur();
+                            }
+                        }, 10);
+                    }
+                });
+                btn.addEventListener('mousedown', function (e) {
+                    e.preventDefault();
+                    this.blur();
+                });
+            });
+
+            modalTambah.addEventListener('shown.bs.modal', function () {
+                const firstInput = this.querySelector('input, select, textarea');
+                if (firstInput) {
+                    firstInput.focus();
+                }
+                const interactiveElements = this.querySelectorAll('input, select, textarea, button, a');
+                interactiveElements.forEach(element => {
+                    if (element.classList.contains('btn-close')) {
+                        element.addEventListener('click', function () {
                             this.blur();
+                        }, { once: true });
+                    }
+                });
+                this.addEventListener('keydown', function (e) {
+                    if (e.key === 'Escape') {
+                        if (document.activeElement) {
+                            document.activeElement.blur();
                         }
-                    }, 10);
-                }
-            });
-
-            // Add mousedown event to prevent focus issues
-            btn.addEventListener('mousedown', function (e) {
-                // Prevent focus on mousedown to avoid aria-hidden conflicts
-                e.preventDefault();
-                this.blur();
-            });
-        });
-
-        // Handle modal show events to ensure proper focus management
-        document.getElementById('modalTambahSiswa').addEventListener('shown.bs.modal', function () {
-            // Focus on first input when modal opens
-            const firstInput = this.querySelector('input, select, textarea');
-            if (firstInput) {
-                firstInput.focus();
-            }
-
-            // Ensure proper focus management without inert attribute
-            const interactiveElements = this.querySelectorAll('input, select, textarea, button, a');
-            interactiveElements.forEach(element => {
-                if (element.classList.contains('btn-close')) {
-                    element.addEventListener('click', function () {
-                        this.blur();
-                    }, { once: true });
-                }
-            });
-
-            // Prevent aria-hidden conflicts by managing focus properly
-            this.addEventListener('keydown', function (e) {
-                if (e.key === 'Escape') {
-                    // Ensure focus is removed before modal closes
-                    if (document.activeElement) {
-                        document.activeElement.blur();
                     }
-                }
-            });
-        });
-
-        
-                }
+                });
             });
 
-            // Prevent aria-hidden conflicts by managing focus properly
-            this.addEventListener('keydown', function (e) {
-                if (e.key === 'Escape') {
-                    // Ensure focus is removed before modal closes
-                    if (document.activeElement) {
-                        document.activeElement.blur();
+            modalTambah.addEventListener('hide.bs.modal', function () {
+                const allElements = this.querySelectorAll('input, select, textarea, button, a');
+                allElements.forEach(element => {
+                    if (element === document.activeElement) {
+                        element.blur();
                     }
+                });
+                const closeBtn = this.querySelector('.btn-close');
+                if (closeBtn && closeBtn === document.activeElement) {
+                    closeBtn.blur();
                 }
             });
-        });
-
-        // Prevent focus issues by handling modal hide events
-        document.getElementById('modalTambahSiswa').addEventListener('hide.bs.modal', function () {
-            // Remove focus from all elements before hiding
-            const allElements = this.querySelectorAll('input, select, textarea, button, a');
-            allElements.forEach(element => {
-                if (element === document.activeElement) {
-                    element.blur();
-                }
-            });
-
-            // Specifically handle close button
-            const closeBtn = this.querySelector('.btn-close');
-            if (closeBtn && closeBtn === document.activeElement) {
-                closeBtn.blur();
-            }
-        });
-
-        
-
-            // Specifically handle close button
-            const closeBtn = this.querySelector('.btn-close');
-            if (closeBtn && closeBtn === document.activeElement) {
-                closeBtn.blur();
-            }
-        });
-
-        // Mobile Search dengan filter kelas & rombel
-        const inputMobile = document.getElementById('search-mobile-siswa');
-        if (inputMobile) {
-            inputMobile.addEventListener('input', applyMobileRombelFilter);
         }
-
-        // Mobile Kelas Filter
-        const mobileKelasFilterRadios = document.querySelectorAll('input[name="mobileKelasFilter"]');
-        const mobileContentContainers = document.querySelectorAll('.mobile-content');
-
-        function showContent(targetId) {
-            mobileContentContainers.forEach(container => {
-                container.style.display = 'none';
-            });
-            const targetContainer = document.getElementById(targetId);
-            if (targetContainer) {
-                targetContainer.style.display = 'block';
-                // Reset search input when switching tabs
-                if (inputMobile) {
-                    inputMobile.value = '';
-                }
-                applyMobileRombelFilter();
-            }
-        }
-
-        mobileKelasFilterRadios.forEach(radio => {
-            radio.addEventListener('change', function () {
-                const targetId = this.value === 'semua' ? 'card-list-mobile-semua' :
-                    this.value === 'x' ? 'card-list-mobile-x' :
-                        this.value === 'xi' ? 'card-list-mobile-xi' :
-                            'card-list-mobile-xii';
-                showContent(targetId);
-            });
-        });
-
-        // Initial display for mobile
-        showContent('card-list-mobile-semua');
 
         // Global focus management to prevent aria-hidden conflicts
         document.addEventListener('focusin', function (e) {

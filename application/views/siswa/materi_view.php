@@ -221,15 +221,23 @@ $siswa_data = $this->db->select('tbl_siswa.*, tbl_rombel.rombel_nama')
 else: ?>
             <div class="d-flex flex-column gap-3">
                 <?php foreach ($materi as $i => $m):
-        $is_completed = in_array($m->id, $selesai_ids ?? []);
-?>
+                    $is_completed = in_array($m->id, $selesai_ids ?? []);
+                    $m_tipe = $m->tipe_materi ?? 'dokumen';
+                    $m_jlab = $m->jenis_lab ?? '';
+                    $m_icon = 'file-earmark-' . ($m->file_path ? 'pdf' : 'text');
+                    if ($m_tipe === 'lab') {
+                        $m_icon = ($m_jlab === 'coding_python') ? 'code-slash' : (($m_jlab === 'phet_sains') ? 'radioactive' : 'cpu');
+                    } elseif ($m_tipe === 'interaktif') {
+                        $m_icon = 'diagram-3-fill';
+                    }
+                ?>
                 <div class="jr-card p-3 d-flex justify-content-between align-items-center reveal <?= $is_completed ? 'completed' : ''?>"
                     style="animation-delay: <?= $i * 0.1?>s">
                     <div class="d-flex align-items-center gap-3">
                         <div
-                            class="<?= $is_completed ? 'bg-success' : 'bg-primary'?> bg-opacity-10 p-2 rounded-3 text-<?= $is_completed ? 'success' : 'primary'?> position-relative">
+                            class="<?= $is_completed ? 'bg-success' : ($m_tipe === 'lab' ? 'bg-dark text-warning' : 'bg-primary')?> bg-opacity-10 p-2 rounded-3 text-<?= $is_completed ? 'success' : ($m_tipe === 'lab' ? 'dark' : 'primary')?> position-relative">
                             <i
-                                class="bi bi-<?= $is_completed ? 'check-lg' : 'file-earmark-' . ($m->file_path ? 'pdf' : 'text')?> fs-5"></i>
+                                class="bi bi-<?= $is_completed ? 'check-lg' : $m_icon ?> fs-5"></i>
                             <?php if (!$is_completed): ?>
                             <span class="position-absolute top-0 start-100 translate-middle p-1 bg-danger border border-light rounded-circle">
                                 <span class="visually-hidden">Belum selesai</span>
@@ -239,12 +247,14 @@ else: ?>
                         <div style="max-width: 180px;">
                             <div class="fw-bold small text-truncate">
                                 <?= $m->judul?>
-                                <?php if (!$is_completed): ?>
-                                <span class="badge bg-warning bg-opacity-10 text-warning rounded-pill extra-small ms-1">BELUM</span>
-                                <?php endif; ?>
                             </div>
-                            <div class="extra-small text-muted">
-                                <?= date('d M Y', strtotime($m->created_at))?>
+                            <div class="d-flex align-items-center gap-1 extra-small mt-1">
+                                <?php if ($m_tipe === 'lab'): ?>
+                                    <span class="badge bg-dark text-warning rounded-pill" style="font-size: 9px;"><i class="bi bi-cpu"></i> Lab</span>
+                                <?php elseif ($m_tipe === 'interaktif'): ?>
+                                    <span class="badge bg-primary text-white rounded-pill" style="font-size: 9px;"><i class="bi bi-diagram-3"></i> Modul</span>
+                                <?php endif; ?>
+                                <span class="text-muted"><?= date('d M Y', strtotime($m->created_at))?></span>
                             </div>
                         </div>
                     </div>
@@ -347,6 +357,14 @@ endif; ?>
 else:
     foreach ($materi as $i => $m):
         $is_completed = in_array($m->id, $selesai_ids ?? []);
+        $m_tipe = $m->tipe_materi ?? 'dokumen';
+        $m_jlab = $m->jenis_lab ?? '';
+        $m_icon = 'file-earmark-' . ($m->file_path ? 'pdf' : 'text');
+        if ($m_tipe === 'lab') {
+            $m_icon = ($m_jlab === 'coding_python') ? 'code-slash' : (($m_jlab === 'phet_sains') ? 'radioactive' : 'cpu');
+        } elseif ($m_tipe === 'interaktif') {
+            $m_icon = 'diagram-3-fill';
+        }
 ?>
             <div class="col-md-6 col-lg-4">
                 <div class="jr-card p-4 h-100 d-flex flex-column reveal <?= $is_completed ? 'completed' : ''?>"
@@ -354,9 +372,9 @@ else:
                     <div class="d-flex justify-content-between align-items-start mb-3">
                         <div class="d-flex align-items-center gap-3">
                             <div
-                                class="<?= $is_completed ? 'bg-success' : 'bg-primary'?> bg-opacity-10 text-<?= $is_completed ? 'success' : 'primary'?> p-3 rounded-4 position-relative">
+                                class="<?= $is_completed ? 'bg-success' : ($m_tipe === 'lab' ? 'bg-dark text-warning' : 'bg-primary')?> bg-opacity-10 text-<?= $is_completed ? 'success' : ($m_tipe === 'lab' ? 'dark' : 'primary')?> p-3 rounded-4 position-relative">
                                 <i
-                                    class="bi bi-<?= $is_completed ? 'check-circle-fill' : 'file-earmark-' . ($m->file_path ? 'pdf' : 'text')?> fs-3"></i>
+                                    class="bi bi-<?= $is_completed ? 'check-circle-fill' : $m_icon ?> fs-3"></i>
                                 <?php if (!$is_completed): ?>
                                 <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger">
                                     !
@@ -365,12 +383,17 @@ else:
                                 <?php endif; ?>
                             </div>
                             <div>
-                                <h6 class="fw-bold mb-0 outfit text-truncate" style="max-width: 150px;">
+                                <h6 class="fw-bold mb-1 outfit text-truncate" style="max-width: 170px;">
                                     <?= $m->judul?>
                                 </h6>
-                                <small class="text-muted">
-                                    <?= date('d F Y', strtotime($m->created_at))?>
-                                </small>
+                                <div class="d-flex align-items-center gap-1 extra-small">
+                                    <?php if ($m_tipe === 'lab'): ?>
+                                        <span class="badge bg-dark text-warning rounded-pill" style="font-size: 9px;"><i class="bi bi-cpu"></i> Lab</span>
+                                    <?php elseif ($m_tipe === 'interaktif'): ?>
+                                        <span class="badge bg-primary text-white rounded-pill" style="font-size: 9px;"><i class="bi bi-diagram-3"></i> Modul</span>
+                                    <?php endif; ?>
+                                    <small class="text-muted"><?= date('d F Y', strtotime($m->created_at))?></small>
+                                </div>
                             </div>
                         </div>
                         <?php if ($is_completed): ?>

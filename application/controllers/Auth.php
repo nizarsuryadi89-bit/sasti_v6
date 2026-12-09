@@ -27,7 +27,12 @@ class Auth extends CI_Controller
     {
         // Cek apakah user sudah login
         if ($this->session->userdata('user_id')) {
-            redirect('home'); // Redirect ke halaman home jika sudah login
+            $c_role = $this->session->userdata('current_role') ?: $this->session->userdata('level');
+            if ($c_role == 'kepsek' || ($this->session->userdata('level') == 'kepsek' && $c_role != 'guru_umum')) {
+                redirect('kepsek');
+            } else {
+                redirect('home'); // Redirect ke halaman home jika sudah login
+            }
         }
 
         // Load models for ranking data
@@ -199,9 +204,78 @@ class Auth extends CI_Controller
             }
         }
 
+        // --- Cek Deteksi Kepala Sekolah Secara Akurat ---
+        $is_kepsek = false;
+        if ($user->level == 'kepsek' || in_array('kepsek', $roles) || strtolower($user->username) == 'kepsek') {
+            $is_kepsek = true;
+        }
+
+        // Cek jika akun memiliki mapel/jabatan kepala sekolah di tbl_guru (bukan kepala lab/perpus/jurusan)
+        if (isset($guru) && $guru && !$is_kepsek) {
+            $mapel = strtolower($guru['guru_mapel'] ?? '');
+            $jabatan = strtolower($guru['guru_jabatan'] ?? '');
+            if (
+                strpos($mapel, 'kepala sekolah') !== false ||
+                $mapel === 'kepsek' ||
+                strpos($jabatan, 'kepala sekolah') !== false ||
+                $jabatan === 'kepsek'
+            ) {
+                $is_kepsek = true;
+            }
+        }
+
+        // Cek NIP Kepala Sekolah di tbl_sekolah
+        $sekolah_check = $this->db->get('tbl_sekolah')->row();
+        if ($sekolah_check && !empty($sekolah_check->nip)) {
+            $clean_user = preg_replace('/[^0-9]/', '', (string)$user->username);
+            $clean_sek_nip = preg_replace('/[^0-9]/', '', (string)$sekolah_check->nip);
+            if (!empty($clean_sek_nip) && !empty($clean_user) && $clean_user === $clean_sek_nip) {
+                $is_kepsek = true;
+            }
+        }
+
+        // Normalisasi nama role lama 'guru' menjadi 'guru_umum'
+        foreach ($roles as &$r_item) {
+            if ($r_item === 'guru') {
+                $r_item = 'guru_umum';
+            }
+        }
+        unset($r_item);
+
+        $raw_db_roles = $this->User_model->get_user_roles($user->username);
+
+        if ($is_kepsek) {
+            // KHUSUS KEPALA SEKOLAH:
+            // Kepala sekolah tidak diberi peran guru_umum kecuali jika memiliki mata pelajaran mengajar aktif
+            $has_teaching = !empty($guru['guru_mapel']) && strtolower(trim($guru['guru_mapel'])) !== 'kepala sekolah';
+            if (!$has_teaching) {
+                $roles = array_diff($roles, ['guru_umum', 'guru']);
+            }
+            if (!in_array('kepsek', $roles)) {
+                $roles[] = 'kepsek';
+            }
+            $roles = array_diff($roles, ['kepsek']);
+            array_unshift($roles, 'kepsek'); // Jadikan peran kepsek sebagai peran utama
+            $roles = array_values(array_unique($roles));
+            $this->session->set_userdata('is_kepsek', true);
+        } else {
+            // UNTUK GURU & MULTI-ROLE (Bukan Kepala Sekolah):
+            // Jika akun guru memiliki hak akses guru_umum di database, posisikan guru_umum di indeks 0 (paling pertama)
+            $has_guru = in_array('guru_umum', $roles) || in_array('guru', $roles) || $user->level == 'guru';
+            if ($has_guru) {
+                if (!in_array('guru_umum', $roles)) {
+                    $roles[] = 'guru_umum';
+                }
+                $roles = array_diff($roles, ['guru_umum', 'guru']);
+                array_unshift($roles, 'guru_umum');
+                $roles = array_values(array_unique($roles));
+            }
+            $this->session->unset_userdata('is_kepsek');
+        }
+
+        $this->session->unset_userdata('has_switched_role'); // Reset switch role status saat login baru
         $this->session->set_userdata('roles', $roles);
         $this->session->set_userdata('current_role', $roles[0]);
-
 
         // Update last_login and increment login_count
         $this->User_model->update_user($user->id, ['last_login' => date('Y-m-d H:i:s')], true);
@@ -212,6 +286,8 @@ class Auth extends CI_Controller
 
         if ($user->level == 'orangtua') {
             redirect('orangtua');
+        } elseif (!$is_guru_user && ($is_kepsek || $this->session->userdata('is_kepsek') || $user->level == 'kepsek' || ($roles[0] ?? '') == 'kepsek')) {
+            redirect('kepsek');
         } else {
             redirect('home');
         }
@@ -237,8 +313,22 @@ class Auth extends CI_Controller
         $roles = $this->session->userdata('roles');
         if ($roles && in_array($role, $roles)) {
             $this->session->set_userdata('current_role', $role);
+            $this->session->set_userdata('has_switched_role', true);
             log_activity('SWITCH_ROLE', 'Beralih hak akses ke: ' . strtoupper(str_replace('_', ' ', $role)));
             $this->session->set_flashdata('success', 'Berhasil beralih hak akses ke: ' . strtoupper(str_replace('_', ' ', $role)));
+            if ($role == 'kepsek') {
+                redirect('kepsek');
+                return;
+            } elseif ($role == 'pembina') {
+                redirect('ekskul');
+                return;
+            } elseif ($role == 'walikelas') {
+                redirect('walikelas');
+                return;
+            } elseif ($role == 'administrator' || $role == 'guru_umum' || $role == 'guru') {
+                redirect('home');
+                return;
+            }
         }
         redirect($this->agent->referrer() ?: 'home');
     }
@@ -247,7 +337,12 @@ class Auth extends CI_Controller
     {
         // Cek apakah user sudah login
         if ($this->session->userdata('user_id')) {
-            redirect('home'); // Redirect ke halaman home jika sudah login
+            $c_role = $this->session->userdata('current_role') ?: $this->session->userdata('level');
+            if ($c_role == 'kepsek' || ($this->session->userdata('level') == 'kepsek' && $c_role != 'guru_umum')) {
+                redirect('kepsek');
+            } else {
+                redirect('home'); // Redirect ke halaman home jika sudah login
+            }
         }
         // Jika belum login, tampilkan halaman register
         $this->load->helper('form');
@@ -303,7 +398,12 @@ class Auth extends CI_Controller
     {
         // Cek apakah user sudah login
         if ($this->session->userdata('user_id')) {
-            redirect('home'); // Redirect ke halaman home jika sudah login
+            $c_role = $this->session->userdata('current_role') ?: $this->session->userdata('level');
+            if ($c_role == 'kepsek' || ($this->session->userdata('level') == 'kepsek' && $c_role != 'guru_umum')) {
+                redirect('kepsek');
+            } else {
+                redirect('home'); // Redirect ke halaman home jika sudah login
+            }
         }
         // Jika belum login, tampilkan halaman forgot password
         $this->load->view('head');
@@ -313,36 +413,193 @@ class Auth extends CI_Controller
 
     public function request_reset()
     {
-        $username = $this->input->post('username');
+        $username         = trim((string) $this->input->post('username', true));
+        $kelas            = trim((string) $this->input->post('kelas', true));
+        $walikelas        = trim((string) $this->input->post('walikelas', true));
+        $new_password     = (string) $this->input->post('new_password');
+        $confirm_password = (string) $this->input->post('confirm_password');
+        $old_data  = [
+            'username'  => $username,
+            'kelas'     => $kelas,
+            'walikelas' => $walikelas,
+        ];
 
-        // Validasi input
-        if (empty($username)) {
+        $lock_until = (int) $this->session->userdata('reset_verify_lock_until');
+        if ($lock_until > time()) {
+            $sisa_menit = max(1, (int) ceil(($lock_until - time()) / 60));
+            $this->session->set_flashdata('reset_old', $old_data);
+            $this->session->set_flashdata('error', 'Terlalu banyak percobaan verifikasi yang salah. Silakan coba lagi dalam ' . $sisa_menit . ' menit.');
+            redirect('auth/forgot_password');
+            return;
+        }
+
+        // Validasi input dasar
+        if ($username === '') {
+            $this->session->set_flashdata('reset_old', $old_data);
             $this->session->set_flashdata('error', 'Username / NIS harus diisi!');
             redirect('auth/forgot_password');
+            return;
         }
 
         // Cek apakah user ada
         $user = $this->User_model->get_user($username);
         if (!$user) {
-            $this->session->set_flashdata('error', 'Username tidak ditemukan!');
+            $this->session->set_flashdata('reset_old', $old_data);
+            $this->session->set_flashdata('error', 'Username / NIS tidak ditemukan!');
             redirect('auth/forgot_password');
-        }
-        
-        // Cek apakah sudah ada pengajuan pending
-        $pending = $this->db->get_where('tbl_reset_password', ['username' => $username, 'status' => 'pending'])->row();
-        if ($pending) {
-            $this->session->set_flashdata('error', 'Anda sudah mengajukan reset password dan sedang menunggu persetujuan Wali Kelas / Admin.');
-            redirect('auth');
+            return;
         }
 
-        // Masukkan pengajuan
+        // Cek data siswa + kelas + wali kelas untuk verifikasi keamanan akun siswa
+        $siswa = $this->db->select('s.nim, s.nama, s.rombel_id, r.rombel_nama, g.guru_namalengkap as walikelas_nama')
+            ->from('tbl_siswa s')
+            ->join('tbl_rombel r', 's.rombel_id = r.rombel_id', 'left')
+            ->join('tbl_guru g', 'r.walikelas_id = g.guru_id', 'left')
+            ->where('s.nim', $username)
+            ->order_by('s.status', 'DESC')
+            ->limit(1)
+            ->get()->row();
+
+        $is_siswa = (strtolower((string) ($user->level ?? '')) === 'siswa') || !empty($siswa);
+        if ($is_siswa) {
+            if (!$siswa) {
+                $this->session->set_flashdata('reset_old', $old_data);
+                $this->session->set_flashdata('error', 'Data biodata siswa belum lengkap di sistem. Hubungi Wali Kelas atau Tata Usaha untuk reset manual.');
+                redirect('auth/forgot_password');
+                return;
+            }
+
+            if ($kelas === '' || $walikelas === '') {
+                $this->session->set_flashdata('reset_old', $old_data);
+                $this->session->set_flashdata('error', 'Untuk akun siswa, wajib mengisi pertanyaan keamanan (Kelas dan Nama Wali Kelas).');
+                redirect('auth/forgot_password');
+                return;
+            }
+
+            $failed_reasons = [];
+
+            // 1. Verifikasi Kelas (kelas saat ini atau riwayat kelas asal)
+            $norm_kelas = function ($str) {
+                return preg_replace('/[^A-Z0-9]/', '', strtoupper(trim((string) $str)));
+            };
+            $valid_kelas = [];
+            if (!empty($siswa->rombel_nama)) {
+                $valid_kelas[] = $norm_kelas($siswa->rombel_nama);
+            }
+            if ($this->db->table_exists('tbl_riwayat_kelas')) {
+                $hist_rows = $this->db->select('rom.rombel_nama')
+                    ->from('tbl_riwayat_kelas rk')
+                    ->join('tbl_rombel rom', 'rk.rombel_id = rom.rombel_id', 'inner')
+                    ->where('rk.nim', $username)
+                    ->get()->result();
+                foreach ($hist_rows as $hr) {
+                    if (!empty($hr->rombel_nama)) {
+                        $valid_kelas[] = $norm_kelas($hr->rombel_nama);
+                    }
+                }
+            }
+            $valid_kelas = array_values(array_unique(array_filter($valid_kelas)));
+            $in_kelas_norm = $norm_kelas($kelas);
+            if (!empty($valid_kelas) && ($in_kelas_norm === '' || !in_array($in_kelas_norm, $valid_kelas, true))) {
+                $failed_reasons[] = 'Kelas';
+            }
+
+            // 2. Verifikasi Nama Wali Kelas
+            $clean_teacher = function ($str) {
+                $s = strtolower(trim((string) $str));
+                $s = preg_replace('/\b(bapak|bpk|ibu|bu|pak|dr|drs|dra|hj|h|prof|ir|s\.?\s*pd\.?\s*i?|m\.?\s*pd|s\.?\s*kom|s\.?\s*t|m\.?\s*t|s\.?\s*si|s\.?\s*sos|s\.?\s*ag|m\.?\s*ag|s\.?\s*e|m\.?\s*m|s\.?\s*h|s\.?\s*pd|st)\b\.?/i', ' ', $s);
+                $s = preg_replace('/[^a-z\s]/', ' ', $s);
+                return trim(preg_replace('/\s+/', ' ', $s));
+            };
+            $db_wali_clean = $clean_teacher($siswa->walikelas_nama ?? '');
+            if ($db_wali_clean !== '') {
+                $in_wali_clean = $clean_teacher($walikelas);
+                $tokens = array_values(array_filter(explode(' ', $in_wali_clean), function ($w) {
+                    return strlen($w) >= 2;
+                }));
+                $has_long_token = false;
+                $all_match = !empty($tokens) && strlen($in_wali_clean) >= 3;
+                foreach ($tokens as $tk) {
+                    if (strlen($tk) >= 3) $has_long_token = true;
+                    if (strpos($db_wali_clean, $tk) === false) {
+                        $all_match = false;
+                        break;
+                    }
+                }
+                if (!$all_match || !$has_long_token) {
+                    $failed_reasons[] = 'Nama Wali Kelas';
+                }
+            }
+
+            if (!empty($failed_reasons)) {
+                $fails = (int) $this->session->userdata('reset_verify_fails') + 1;
+                if ($fails >= 5) {
+                    $this->session->set_userdata('reset_verify_lock_until', time() + 300);
+                    $this->session->set_userdata('reset_verify_fails', 0);
+                } else {
+                    $this->session->set_userdata('reset_verify_fails', $fails);
+                }
+                $this->session->set_flashdata('reset_old', $old_data);
+                $this->session->set_flashdata('error', 'Jawaban pertanyaan keamanan belum sesuai (' . implode(', ', $failed_reasons) . '). Pastikan data Kelas dan Nama Wali Kelas benar.');
+                redirect('auth/forgot_password');
+                return;
+            }
+
+            $this->session->unset_userdata(['reset_verify_fails', 'reset_verify_lock_until']);
+
+            if (strlen($new_password) < 6) {
+                $this->session->set_flashdata('reset_old', $old_data);
+                $this->session->set_flashdata('error', 'Password baru minimal 6 karakter.');
+                redirect('auth/forgot_password');
+                return;
+            }
+            if ($new_password !== $confirm_password) {
+                $this->session->set_flashdata('reset_old', $old_data);
+                $this->session->set_flashdata('error', 'Konfirmasi password baru tidak cocok.');
+                redirect('auth/forgot_password');
+                return;
+            }
+
+            $updated = $this->User_model->update_user($username, [
+                'password' => password_hash($new_password, PASSWORD_DEFAULT)
+            ]);
+            if (!$updated) {
+                $this->session->set_flashdata('reset_old', $old_data);
+                $this->session->set_flashdata('error', 'Terjadi kesalahan saat menyimpan password baru. Silakan coba lagi.');
+                redirect('auth/forgot_password');
+                return;
+            }
+
+            // Tutup pengajuan pending lama (jika sebelumnya pernah mengajukan) agar tidak menumpuk di dashboard admin/walikelas
+            if ($this->db->table_exists('tbl_reset_password')) {
+                $this->db->where('username', $username)
+                    ->where('status', 'pending')
+                    ->update('tbl_reset_password', ['status' => 'approved']);
+            }
+            if (function_exists('log_activity')) {
+                log_activity('RESET_PASSWORD_MANDIRI', 'Siswa memperbarui password mandiri via pertanyaan keamanan.', $username, $user->level ?? 'siswa');
+            }
+
+            $this->session->set_flashdata('success', 'Password berhasil diganti! Silakan login menggunakan password baru Anda.');
+            redirect('auth');
+            return;
+        }
+
+        // Untuk akun Guru / Staf tetap melalui persetujuan Admin
+        $pending = $this->db->get_where('tbl_reset_password', ['username' => $username, 'status' => 'pending'])->row();
+        if ($pending) {
+            $this->session->set_flashdata('error', 'Anda sudah mengajukan reset password dan sedang menunggu persetujuan Admin.');
+            redirect('auth');
+            return;
+        }
+
         $this->db->insert('tbl_reset_password', [
             'username' => $username,
             'status' => 'pending',
             'created_at' => date('Y-m-d H:i:s')
         ]);
 
-        $this->session->set_flashdata('success', 'Pengajuan reset password berhasil dikirim. Silakan tunggu persetujuan dari Wali Kelas atau Admin.');
+        $this->session->set_flashdata('success', 'Pengajuan reset password Guru/Staf berhasil dikirim. Silakan tunggu persetujuan Admin.');
         redirect('auth');
     }
 

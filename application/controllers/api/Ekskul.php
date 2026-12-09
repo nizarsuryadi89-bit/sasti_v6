@@ -177,6 +177,8 @@ class Ekskul extends CI_Controller
         $data = [
             'ekskul_id' => $ekskul_id,
             'nis' => $username,
+            'jabatan_id' => 'Anggota',
+            'status' => 'approved',
             'tanggal_daftar' => date('Y-m-d H:i:s')
         ];
 

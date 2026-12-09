@@ -9,6 +9,18 @@ foreach ($jadwal as $j) {
         $jadwal_grid[$j->rombel_id][$j->hari] = [];
     }
     $jadwal_grid[$j->rombel_id][$j->hari][] = $j;
+
+    // Support pertemuan kedua (hari_2) jika ada
+    if (!empty($j->hari_2) && !empty($j->jam_mulai_2) && !empty($j->jam_selesai_2)) {
+        if (!isset($jadwal_grid[$j->rombel_id][$j->hari_2])) {
+            $jadwal_grid[$j->rombel_id][$j->hari_2] = [];
+        }
+        $j2 = clone $j;
+        $j2->hari = $j->hari_2;
+        $j2->jam_mulai = $j->jam_mulai_2;
+        $j2->jam_selesai = $j->jam_selesai_2;
+        $jadwal_grid[$j->rombel_id][$j->hari_2][] = $j2;
+    }
 }
 
 // Sort each day's schedules by jam_mulai
@@ -45,18 +57,11 @@ foreach ($unique_mapel as $mid => $mname) {
     $c_idx++;
 }
 
-$time_slots = [
-    1 => ['start' => '06.30', 'end' => '07.15', 'j_start' => '06.30', 'j_end' => '07.10'],
-    2 => ['start' => '07.15', 'end' => '08.00', 'j_start' => '07.10', 'j_end' => '07.50'],
-    3 => ['start' => '08.00', 'end' => '08.45', 'j_start' => '07.50', 'j_end' => '08.30'],
-    4 => ['start' => '08.45', 'end' => '09.30', 'j_start' => '08.30', 'j_end' => '09.10'],
-    5 => ['start' => '09.45', 'end' => '10.30', 'j_start' => '09.25', 'j_end' => '10.05'],
-    6 => ['start' => '10.30', 'end' => '11.15', 'j_start' => '10.05', 'j_end' => '10.45'],
-    7 => ['start' => '12.00', 'end' => '12.45', 'j_start' => '11.00', 'j_end' => '11.40'],
-    8 => ['start' => '12.45', 'end' => '13.30', 'j_start' => '13.00', 'j_end' => '13.40'],
-    9 => ['start' => '13.30', 'end' => '14.15', 'j_start' => '13.40', 'j_end' => '14.20'],
-    10=> ['start' => '14.15', 'end' => '15.00', 'j_start' => '14.20', 'j_end' => '15.00'],
-];
+$waktu_cfg = $this->Jadwal_model->get_waktu_pembelajaran();
+$time_slots = $waktu_cfg['slots'];
+$breaks_reg = $waktu_cfg['breaks']['reguler'] ?? [];
+$breaks_jum = $waktu_cfg['breaks']['jumat'] ?? [];
+$waktu_raw = $waktu_cfg['raw'] ?? ['reguler' => [], 'jumat' => []];
 $hari_list = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat'];
 
 $kode_guru = [];
@@ -461,14 +466,26 @@ foreach ($jadwal as $j) {
     <!-- Header Section -->
     <?php
     $header_actions = '
+    <a href="' . base_url('akademik/jadwal_guru') . '" class="btn btn-light text-primary rounded-pill fw-bold shadow-sm px-3" style="font-size:0.8rem;">
+        <i class="bi bi-calendar-week me-1"></i> Rekap Jadwal Guru
+    </a>
     <a href="' . base_url('akademik/semua_materi') . '" class="btn btn-light text-primary rounded-pill fw-bold shadow-sm px-3" style="font-size:0.8rem;">
         <i class="bi bi-collection-play-fill me-1"></i> Bank Materi
+    </a>
+    <a href="' . base_url('akademik/semua_kuis') . '" class="btn btn-light text-danger rounded-pill fw-bold shadow-sm px-3" style="font-size:0.8rem;">
+        <i class="bi bi-lightning-fill me-1"></i> Semua Kuis
     </a>';
 
     if ($this->session->userdata('level') == 'administrator') {
         $header_actions .= '
         <button class="btn btn-warning text-dark rounded-pill fw-bold shadow-sm px-3" data-bs-toggle="modal" data-bs-target="#modalJadwal" style="font-size:0.8rem;">
             <i class="bi bi-plus-circle-fill me-1"></i> Tambah Jadwal
+        </button>
+        <button type="button" class="btn btn-light text-dark rounded-pill fw-bold shadow-sm px-3 ms-1" data-bs-toggle="modal" data-bs-target="#modalSettingWaktu" style="font-size:0.8rem;">
+            <i class="bi bi-clock-history me-1 text-primary"></i> Setting Waktu
+        </button>
+        <button type="button" class="btn btn-success text-white rounded-pill fw-bold shadow-sm px-3 ms-1" id="btnGeneratePPP" style="font-size:0.8rem;">
+            <i class="bi bi-calendar-plus me-1"></i> Generate PPP (Senin–Kamis)
         </button>
         <button type="button" class="btn btn-light text-primary rounded-pill fw-bold shadow-sm px-3 ms-1" id="btnBukaModalMerge" style="font-size:0.8rem;">
             <i class="bi bi-intersect me-1 text-primary"></i> Auto-Merge Jadwal Ganda
@@ -759,15 +776,37 @@ endforeach; ?>
                         </thead>
                         <tbody>
                             <?php foreach ($time_slots as $slot_idx => $slot): ?>
-                                <?php if ($slot_idx == 5): ?>
+                                <?php
+                                $has_reg_break = !empty($breaks_reg[$slot_idx]);
+                                $has_jum_break = !empty($breaks_jum[$slot_idx]);
+                                ?>
+                                <?php if ($has_reg_break && $has_jum_break): ?>
+                                    <?php
+                                    $parts = [];
+                                    foreach ($breaks_reg[$slot_idx] as $br) {
+                                        $parts[] = 'Senin-Kamis: ' . htmlspecialchars($br['label']) . ' (' . htmlspecialchars($br['waktu']) . ')';
+                                    }
+                                    foreach ($breaks_jum[$slot_idx] as $bj) {
+                                        $parts[] = 'Jumat: ' . htmlspecialchars($bj['label']) . ' (' . htmlspecialchars($bj['waktu']) . ')';
+                                    }
+                                    ?>
                                     <tr>
-                                        <td colspan="6" class="istirahat-row">Istirahat Ke-1</td>
+                                        <td colspan="6" class="istirahat-row"><?= implode(' &nbsp;|&nbsp; ', $parts) ?></td>
                                     </tr>
-                                <?php endif; ?>
-                                <?php if ($slot_idx == 7): ?>
-                                    <tr>
-                                        <td colspan="6" class="istirahat-row">Istirahat Ke-2</td>
-                                    </tr>
+                                <?php elseif ($has_reg_break): ?>
+                                    <?php foreach ($breaks_reg[$slot_idx] as $br): ?>
+                                        <tr>
+                                            <td colspan="5" class="istirahat-row"><?= htmlspecialchars($br['label']) ?> (<?= htmlspecialchars($br['waktu']) ?>)</td>
+                                            <td class="bg-white" style="border-top: none; border-bottom: none;"></td>
+                                        </tr>
+                                    <?php endforeach; ?>
+                                <?php elseif ($has_jum_break): ?>
+                                    <?php foreach ($breaks_jum[$slot_idx] as $bj): ?>
+                                        <tr>
+                                            <td colspan="5" class="bg-white" style="border-top: none; border-bottom: none;"></td>
+                                            <td class="istirahat-row" style="font-size: 11px;"><?= htmlspecialchars($bj['label']) ?><br><small>(<?= htmlspecialchars($bj['waktu']) ?>)</small></td>
+                                        </tr>
+                                    <?php endforeach; ?>
                                 <?php endif; ?>
                                 
                                 <tr>
@@ -811,7 +850,13 @@ endforeach; ?>
                                                     <?= count($matched_schedules) ?> jadwal bentrok — pilih salah satu
                                                 </div>
                                             <?php endif; ?>
-                                            <?php foreach ($matched_schedules as $sched): 
+                                            <?php 
+                                            $printed_mapels = [];
+                                            foreach ($matched_schedules as $sched): 
+                                                $sched_cell_key = $sched->mapel_id . '_' . $sched->guru_id;
+                                                if (isset($printed_mapels[$sched_cell_key])) continue;
+                                                $printed_mapels[$sched_cell_key] = true;
+                                                
                                                 $bg_color = '';
                                                 if (isset($mapel_colors[$sched->mapel_id])) {
                                                     $bg_color = 'background-color: ' . $mapel_colors[$sched->mapel_id] . ' !important;';
@@ -1301,28 +1346,14 @@ endforeach; ?>
 
         const jadwalWaktu = {
             'default': [
-                { jam: 1, mulai: '06:30', selesai: '07:15' },
-                { jam: 2, mulai: '07:15', selesai: '08:00' },
-                { jam: 3, mulai: '08:00', selesai: '08:45' },
-                { jam: 4, mulai: '08:45', selesai: '09:30' },
-                { jam: 5, mulai: '09:45', selesai: '10:30' },
-                { jam: 6, mulai: '10:30', selesai: '11:15' },
-                { jam: 7, mulai: '12:00', selesai: '12:45' },
-                { jam: 8, mulai: '12:45', selesai: '13:30' },
-                { jam: 9, mulai: '13:30', selesai: '14:15' },
-                { jam: 10, mulai: '14:15', selesai: '15:00' }
+                <?php foreach ($time_slots as $idx => $ts): ?>
+                { jam: <?= (int) $idx ?>, mulai: '<?= $ts['start_colon'] ?>', selesai: '<?= $ts['end_colon'] ?>' },
+                <?php endforeach; ?>
             ],
             'Jumat': [
-                { jam: 1, mulai: '06:30', selesai: '07:10' },
-                { jam: 2, mulai: '07:10', selesai: '07:50' },
-                { jam: 3, mulai: '07:50', selesai: '08:30' },
-                { jam: 4, mulai: '08:30', selesai: '09:10' },
-                { jam: 5, mulai: '09:25', selesai: '10:05' },
-                { jam: 6, mulai: '10:05', selesai: '10:45' },
-                { jam: 7, mulai: '11:00', selesai: '11:40' },
-                { jam: 8, mulai: '13:00', selesai: '13:40' },
-                { jam: 9, mulai: '13:40', selesai: '14:20' },
-                { jam: 10, mulai: '14:20', selesai: '15:00' }
+                <?php foreach ($time_slots as $idx => $ts): ?>
+                { jam: <?= (int) $idx ?>, mulai: '<?= $ts['j_start_colon'] ?>', selesai: '<?= $ts['j_end_colon'] ?>' },
+                <?php endforeach; ?>
             ]
         };
 
@@ -1763,5 +1794,151 @@ endforeach; ?>
                 }
             });
         });
+
+        <?php if ($this->session->userdata('level') == 'administrator'): ?>
+        $('#btnGeneratePPP').on('click', function() {
+            Swal.fire({
+                title: 'Generate Jadwal PPP Semua Kelas?',
+                html: 'Sistem akan mengisi jadwal <b>Pembiasaan Positif Pagi (PPP)</b> untuk <b>semua kelas aktif</b> di hari <b>Senin – Kamis</b> pada <b>Jam ke-1 &amp; ke-2</b> dengan pengampu <b>Wali Kelas masing-masing</b>.',
+                icon: 'question',
+                showCancelButton: true,
+                confirmButtonColor: '#10b981',
+                confirmButtonText: 'Ya, Generate Sekarang',
+                cancelButtonText: 'Batal'
+            }).then((result) => {
+                if (result.isConfirmed) {
+                    Swal.fire({ title: 'Memproses Jadwal PPP...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+                    $.post('<?= base_url("akademik/generate_jadwal_ppp") ?>', {}, function(res) {
+                        if (res.status) {
+                            Swal.fire({ icon: 'success', title: 'Selesai!', text: res.message })
+                                .then(() => window.location.reload());
+                        } else {
+                            Swal.fire('Gagal', res.message || 'Gagal generate jadwal PPP.', 'error');
+                        }
+                    }, 'json').fail(function() {
+                        Swal.fire('Error', 'Terjadi kesalahan server.', 'error');
+                    });
+                }
+            });
+        });
+
+        $('#formSettingWaktu').on('submit', function(e) {
+            e.preventDefault();
+            $.ajax({
+                url: '<?= base_url("akademik/simpan_waktu_pembelajaran") ?>',
+                type: 'POST',
+                data: $(this).serialize(),
+                dataType: 'json',
+                success: function(res) {
+                    if (res.status) {
+                        Swal.fire({ icon: 'success', title: 'Tersimpan!', text: res.message, timer: 1500, showConfirmButton: false })
+                            .then(() => window.location.reload());
+                    } else {
+                        Swal.fire('Gagal', res.message || 'Gagal menyimpan pengaturan waktu.', 'error');
+                    }
+                },
+                error: function() {
+                    Swal.fire('Error', 'Terjadi kesalahan server.', 'error');
+                }
+            });
+        });
+
+        $('#btnResetWaktu').on('click', function() {
+            Swal.fire({
+                title: 'Reset ke Jadwal Standar?',
+                text: 'Semua jam pelajaran & istirahat Senin-Kamis dan Jumat akan dikembalikan ke pengaturan awal.',
+                icon: 'question',
+                showCancelButton: true,
+                confirmButtonText: 'Ya, Reset',
+                cancelButtonText: 'Batal'
+            }).then((result) => {
+                if (result.isConfirmed) {
+                    $.post('<?= base_url("akademik/reset_waktu_pembelajaran") ?>', {}, function(res) {
+                        if (res.status) {
+                            Swal.fire({ icon: 'success', title: 'Berhasil', text: res.message, timer: 1400, showConfirmButton: false })
+                                .then(() => window.location.reload());
+                        }
+                    }, 'json');
+                }
+            });
+        });
+        <?php endif; ?>
     });
 </script>
+
+<?php if ($this->session->userdata('level') == 'administrator'): ?>
+<!-- Modal Setting Waktu Pembelajaran -->
+<div class="modal fade" id="modalSettingWaktu" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content border-0 shadow-lg rounded-4">
+            <form id="formSettingWaktu">
+                <div class="modal-header border-0 bg-primary text-white p-4 rounded-top-4">
+                    <div>
+                        <h5 class="modal-title fw-bold mb-0"><i class="bi bi-clock-history me-2"></i>Pengaturan Waktu Pembelajaran</h5>
+                        <small class="opacity-75">Atur jam pelajaran &amp; jam istirahat untuk Senin–Kamis dan hari Jumat</small>
+                    </div>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body p-4">
+                    <ul class="nav nav-pills mb-3 gap-2" role="tablist">
+                        <li class="nav-item" role="presentation">
+                            <button class="nav-link active rounded-pill fw-bold px-4" data-bs-toggle="pill" data-bs-target="#tab-reguler" type="button">Senin – Kamis</button>
+                        </li>
+                        <li class="nav-item" role="presentation">
+                            <button class="nav-link rounded-pill fw-bold px-4" data-bs-toggle="pill" data-bs-target="#tab-jumat" type="button">Jumat</button>
+                        </li>
+                    </ul>
+
+                    <div class="tab-content">
+                        <?php foreach (['reguler' => 'Senin – Kamis', 'jumat' => 'Jumat'] as $ht_key => $ht_title): ?>
+                        <div class="tab-pane fade <?= $ht_key === 'reguler' ? 'show active' : '' ?>" id="tab-<?= $ht_key ?>">
+                            <div class="table-responsive">
+                                <table class="table table-sm table-bordered align-middle mb-0">
+                                    <thead class="table-light">
+                                        <tr>
+                                            <th style="width: 90px;">Tipe</th>
+                                            <th>Label</th>
+                                            <th style="width: 130px;">Jam Mulai</th>
+                                            <th style="width: 130px;">Jam Selesai</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <?php foreach ($waktu_raw[$ht_key] as $wr): ?>
+                                        <tr class="<?= $wr->tipe === 'istirahat' ? 'table-secondary' : '' ?>">
+                                            <td class="text-center small fw-bold">
+                                                <?= $wr->tipe === 'istirahat' ? '<span class="badge bg-secondary">Istirahat</span>' : '<span class="badge bg-primary">Jam ' . (int)$wr->jam_ke . '</span>' ?>
+                                            </td>
+                                            <td>
+                                                <input type="text" name="waktu[<?= (int)$wr->id ?>][label]" class="form-control form-control-sm" value="<?= htmlspecialchars($wr->label) ?>" required>
+                                            </td>
+                                            <td>
+                                                <input type="time" name="waktu[<?= (int)$wr->id ?>][jam_mulai]" class="form-control form-control-sm" value="<?= htmlspecialchars($wr->jam_mulai) ?>" required>
+                                            </td>
+                                            <td>
+                                                <input type="time" name="waktu[<?= (int)$wr->id ?>][jam_selesai]" class="form-control form-control-sm" value="<?= htmlspecialchars($wr->jam_selesai) ?>" required>
+                                            </td>
+                                        </tr>
+                                        <?php endforeach; ?>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                        <?php endforeach; ?>
+                    </div>
+                </div>
+                <div class="modal-footer border-0 bg-light p-3 rounded-bottom-4 d-flex justify-content-between">
+                    <button type="button" class="btn btn-outline-secondary rounded-pill px-3" id="btnResetWaktu">
+                        <i class="bi bi-arrow-counterclockwise me-1"></i> Reset Standar
+                    </button>
+                    <div class="d-flex gap-2">
+                        <button type="button" class="btn btn-light border rounded-pill px-4" data-bs-dismiss="modal">Tutup</button>
+                        <button type="submit" class="btn btn-primary rounded-pill px-4 fw-bold">
+                            <i class="bi bi-save2 me-1"></i> Simpan Perubahan
+                        </button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+<?php endif; ?>
