@@ -955,17 +955,30 @@ $hari_ini_str = $hari_map_view[date('l')] ?? date('l');
                     <?php endif; ?>
                 </div>
                 <div class="card-body py-2 px-3">
-                    <?php foreach(array_slice($pesan_masuk_guru, 0, 4) as $pm): ?>
+                    <?php foreach(array_slice($pesan_masuk_guru, 0, 4) as $pm):
+                        $pm_nama_raw = trim((string) ($pm->nama_siswa ?? $pm->nama_pengirim ?? ''));
+                        if ($pm_nama_raw === '' && !empty($pm->pengirim_nim)) {
+                            $pm_nama_raw = 'NIS ' . $pm->pengirim_nim;
+                        }
+                        $pm_nama = $pm_nama_raw !== '' ? ucwords(strtolower($pm_nama_raw)) : 'Pengirim';
+                        $pm_isi = trim((string) ($pm->isi_pesan ?? $pm->pesan ?? ''));
+                        $pm_unread = (strtolower((string) ($pm->status ?? '')) === 'unread') || (isset($pm->is_read) && !$pm->is_read);
+                    ?>
                     <div class="dg-inbox-item">
                         <div class="rounded-circle d-flex align-items-center justify-content-center fw-bold flex-shrink-0" style="width:36px;height:36px;background:rgba(99,102,241,.12);color:#6366f1;font-size:.8rem;">
-                            <?= strtoupper(substr($pm->nama_pengirim ?? '?', 0, 1)) ?>
+                            <?= htmlspecialchars(strtoupper(substr($pm_nama, 0, 1))) ?>
                         </div>
                         <div class="flex-grow-1 overflow-hidden">
-                            <div class="fw-bold" style="font-size:.82rem;"><?= htmlspecialchars($pm->nama_pengirim ?? '-') ?></div>
-                            <div class="text-muted text-truncate" style="font-size:.73rem;"><?= htmlspecialchars($pm->pesan ?? '') ?></div>
+                            <div class="fw-bold" style="font-size:.82rem;">
+                                <?= htmlspecialchars($pm_nama) ?>
+                                <?php if (!empty($pm->rombel_nama)): ?>
+                                    <span class="badge bg-primary bg-opacity-10 text-primary ms-1" style="font-size:.62rem;"><?= htmlspecialchars($pm->rombel_nama) ?></span>
+                                <?php endif; ?>
+                            </div>
+                            <div class="text-muted text-truncate" style="font-size:.73rem;"><?= htmlspecialchars($pm_isi) ?></div>
                             <div class="text-muted" style="font-size:.68rem;"><?= date('d M H:i', strtotime($pm->created_at ?? 'now')) ?></div>
                         </div>
-                        <?php if (!($pm->is_read ?? 1)): ?><span class="badge rounded-circle bg-primary" style="width:8px;height:8px;padding:0;flex-shrink:0;align-self:center;"></span><?php endif; ?>
+                        <?php if ($pm_unread): ?><span class="badge rounded-circle bg-primary" style="width:8px;height:8px;padding:0;flex-shrink:0;align-self:center;"></span><?php endif; ?>
                     </div>
                     <?php endforeach; ?>
                     <a href="<?= base_url('pesan') ?>" class="btn btn-sm w-100 rounded-pill mt-2" style="background:rgba(99,102,241,.1);color:#6366f1;border:none;font-size:.75rem;">Lihat Semua Pesan</a>

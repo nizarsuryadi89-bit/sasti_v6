@@ -376,8 +376,8 @@
         $skor_sebenarnya = ($total_bobot > 0) ? round(($total_point_earned / $total_bobot) * 100, 2) : 0;
         
         // Jika skor di database berbeda dengan skor aktual, otomatis update!
-        // Ini memastikan jika ada perubahan bobot/soal/rumus (misal fitur ceklis parsial), skor menyesuaikan.
-        if (abs((float)$h->skor - $skor_sebenarnya) > 0.01) {
+        // Pastikan total_bobot > 0 agar skor tidak tertimpa 0 jika daftar soal tidak termuat.
+        if ($total_bobot > 0 && abs((float)$h->skor - $skor_sebenarnya) > 0.01) {
             $CI =& get_instance();
             $CI->db->where('id', $h->id)->update('tbl_kuis_hasil', ['skor' => $skor_sebenarnya]);
             $h->skor = $skor_sebenarnya; // update untuk tampilan view
@@ -1739,8 +1739,11 @@
                     btn.disabled = false;
                 }
             },
-            error: function() {
-                Swal.fire('Error!', 'Terjadi kesalahan sistem.', 'error');
+            error: function(xhr) {
+                var message = xhr.responseJSON && xhr.responseJSON.message
+                    ? xhr.responseJSON.message
+                    : 'Terjadi kesalahan sistem.';
+                Swal.fire('Error!', message, 'error');
                 btn.innerHTML = originalText;
                 btn.disabled = false;
             }

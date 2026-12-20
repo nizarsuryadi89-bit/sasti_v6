@@ -481,7 +481,23 @@ foreach ($kuis as $k) {
                                 title="Edit Pengaturan Kuis">
                                 <i class="bi bi-pencil-square text-primary"></i> <span>Edit</span>
                             </button>
-                            <a href="<?= base_url('akademik/delete_kuis/' . $k->id) ?>" class="btn-action-ghost btn-delete" onclick="return confirm('Hapus kuis ini secara permanen?')" title="Hapus Kuis">
+                            <?php
+                            $peserta_aktif_count = (int) ($k->total_peserta ?? 0);
+                            $data_siswa_count = $peserta_aktif_count
+                                + (int) ($k->total_arsip ?? 0)
+                                + (int) ($k->total_remedial ?? 0)
+                                + (int) ($k->total_peserta_umum ?? 0);
+                            $has_student_data = $data_siswa_count > 0;
+                            $delete_title = $has_student_data
+                                ? 'Tidak dapat dihapus: sudah ada data pengerjaan siswa'
+                                : 'Hapus Kuis';
+                            ?>
+                            <a href="<?= base_url('akademik/delete_kuis/' . $k->id) ?>"
+                                class="btn-action-ghost btn-delete js-delete-kuis<?= $has_student_data ? ' opacity-75' : '' ?>"
+                                data-has-data="<?= $has_student_data ? '1' : '0' ?>"
+                                data-peserta="<?= $peserta_aktif_count > 0 ? $peserta_aktif_count : $data_siswa_count ?>"
+                                data-judul="<?= htmlspecialchars($k->judul, ENT_QUOTES) ?>"
+                                title="<?= $delete_title ?>">
                                 <i class="bi bi-trash3 text-danger"></i>
                             </a>
                         </div>
@@ -1900,6 +1916,50 @@ foreach ($kuis as $k) {
             document.body.removeChild(ta);
             showCopiedFeedback(el, token);
         }
+
+        document.querySelectorAll('.js-delete-kuis').forEach(function(link) {
+            link.addEventListener('click', function(e) {
+                e.preventDefault();
+                const hasData = link.dataset.hasData === '1';
+                const peserta = parseInt(link.dataset.peserta || '0', 10);
+                const judul = link.dataset.judul || 'kuis ini';
+                const targetUrl = link.getAttribute('href');
+
+                if (hasData) {
+                    const msg = 'Kuis "' + judul + '" tidak dapat dihapus karena sudah terdapat isi data pengerjaan/hasil kuis siswa' + (peserta > 0 ? ' (' + peserta + ' data siswa).' : '.');
+                    if (typeof Swal !== 'undefined') {
+                        Swal.fire({
+                            icon: 'error',
+                            title: 'Kuis Tidak Dapat Dihapus',
+                            text: msg,
+                            confirmButtonColor: '#ef4444',
+                            confirmButtonText: 'OK'
+                        });
+                    } else {
+                        alert(msg);
+                    }
+                    return;
+                }
+
+                if (typeof Swal !== 'undefined') {
+                    Swal.fire({
+                        title: 'Hapus Kuis?',
+                        text: 'Hapus kuis "' + judul + '" secara permanen?',
+                        icon: 'warning',
+                        showCancelButton: true,
+                        confirmButtonColor: '#dc2626',
+                        confirmButtonText: 'Ya, Hapus',
+                        cancelButtonText: 'Batal'
+                    }).then(function(result) {
+                        if (result.isConfirmed) {
+                            window.location.href = targetUrl;
+                        }
+                    });
+                } else if (confirm('Hapus kuis ini secara permanen?')) {
+                    window.location.href = targetUrl;
+                }
+            });
+        });
 
         document.querySelectorAll('.js-toggle-tagihan').forEach(function(button) {
             button.addEventListener('click', function() {

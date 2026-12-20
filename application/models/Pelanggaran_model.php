@@ -600,95 +600,224 @@ public function get_detail_pelanggaran_by_nims($nims, $tahun) {
         return $this->db->update('tbl_pelanggaran', $data);
     }
 
-    public function get_rekap_kesiangan_per_kelas($tahun = null, $semester = null) {
-        $sql = "SELECT r.rombel_id, r.rombel_nama, 
-                       g.guru_namalengkap as nama_walikelas,
-                       COALESCE(COUNT(ps.nim), 0) as jumlah_kesiangan
+    public function get_kesiangan_pelanggaran_ids() {
+        return array(111, 112, 53);
+    }
+
+    private function _normalize_kesiangan_filters($tahun = null, $semester = null, $bulan = null, $start_date = null, $end_date = null) {
+        $norm_tahun = null;
+        if ($tahun !== null && $tahun !== '' && $tahun !== 'semua' && preg_match('/^\d{4}$/', (string) $tahun)) {
+            $norm_tahun = (string) $tahun;
+        }
+
+        $norm_semester = null;
+        if (in_array($semester, array('ganjil', 'genap', 'semua'), true)) {
+            $norm_semester = $semester;
+        }
+
+        $norm_bulan = null;
+        if ($bulan !== null && $bulan !== '' && is_numeric($bulan)) {
+            $b = (int) $bulan;
+            if ($b >= 1 && $b <= 12) {
+                $norm_bulan = $b;
+            }
+        }
+
+        $norm_start = $this->_valid_date_or_null($start_date);
+        $norm_end = $this->_valid_date_or_null($end_date);
+        if ($norm_start !== null && $norm_end !== null && $norm_start > $norm_end) {
+            $tmp = $norm_start;
+            $norm_start = $norm_end;
+            $norm_end = $tmp;
+        }
+
+        return array(
+            'tahun' => $norm_tahun,
+            'semester' => $norm_semester,
+            'bulan' => $norm_bulan,
+            'start_date' => $norm_start,
+            'end_date' => $norm_end,
+        );
+    }
+
+    private function _valid_date_or_null($date_str) {
+        if ($date_str === null || $date_str === '') {
+            return null;
+        }
+        $date_str = trim((string) $date_str);
+        if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $date_str, $m)) {
+            return null;
+        }
+        if (!checkdate((int) $m[2], (int) $m[3], (int) $m[1])) {
+            return null;
+        }
+        return $date_str;
+    }
+
+    private function _build_kesiangan_date_sql($alias, $filters) {
+        $clauses = array();
+        $params = array();
+
+        if ($filters['start_date'] !== null || $filters['end_date'] !== null) {
+            if ($filters['start_date'] !== null) {
+                $clauses[] = "{$alias}.pelanggaran_tgl >= ?";
+                $params[] = $filters['start_date'];
+            }
+            if ($filters['end_date'] !== null) {
+                $clauses[] = "{$alias}.pelanggaran_tgl <= ?";
+                $params[] = $filters['end_date'];
+            }
+            return array($clauses, $params);
+        }
+
+        $tahun = $filters['tahun'];
+        $semester = $filters['semester'];
+        $bulan = $filters['bulan'];
+
+        if ($tahun !== null) {
+            if ($bulan !== null) {
+                $month_str = str_pad((string) $bulan, 2, '0', STR_PAD_LEFT);
+                $last_day = date('t', strtotime($tahun . '-' . $month_str . '-01'));
+                $clauses[] = "{$alias}.pelanggaran_tgl >= ?";
+                $params[] = $tahun . '-' . $month_str . '-01';
+                $clauses[] = "{$alias}.pelanggaran_tgl <= ?";
+                $params[] = $tahun . '-' . $month_str . '-' . $last_day;
+            } elseif ($semester === 'ganjil') {
+                $clauses[] = "{$alias}.pelanggaran_tgl >= ?";
+                $params[] = $tahun . '-07-01';
+                $clauses[] = "{$alias}.pelanggaran_tgl <= ?";
+                $params[] = $tahun . '-12-31';
+            } elseif ($semester === 'genap') {
+                $clauses[] = "{$alias}.pelanggaran_tgl >= ?";
+                $params[] = $tahun . '-01-01';
+                $clauses[] = "{$alias}.pelanggaran_tgl <= ?";
+                $params[] = $tahun . '-06-30';
+            } else {
+                $clauses[] = "{$alias}.pelanggaran_tgl >= ?";
+                $params[] = $tahun . '-01-01';
+                $clauses[] = "{$alias}.pelanggaran_tgl <= ?";
+                $params[] = $tahun . '-12-31';
+            }
+        } else {
+            if ($bulan !== null) {
+                $clauses[] = "MONTH({$alias}.pelanggaran_tgl) = ?";
+                $params[] = $bulan;
+            } elseif ($semester === 'ganjil') {
+                $clauses[] = "MONTH({$alias}.pelanggaran_tgl) BETWEEN 7 AND 12";
+            } elseif ($semester === 'genap') {
+                $clauses[] = "MONTH({$alias}.pelanggaran_tgl) BETWEEN 1 AND 6";
+            }
+        }
+
+        return array($clauses, $params);
+    }
+
+    public function get_rekap_kesiangan_per_kelas($tahun = null, $semester = null, $bulan = null, $start_date = null, $end_date = null, $rombel_id = null) {
+        $filters = $this->_normalize_kesiangan_filters($tahun, $semester, $bulan, $start_date, $end_date);
+        list($date_clauses, $date_params) = $this->_build_kesiangan_date_sql('ps', $filters);
+
+        $join_date_sql = empty($date_clauses) ? '' : ' AND ' . implode(' AND ', $date_clauses);
+
+        $sql = "SELECT r.rombel_id,
+                       r.rombel_nama,
+                       r.no_urut,
+                       COALESCE(g.guru_namalengkap, '-') as nama_walikelas,
+                       COUNT(DISTINCT CASE WHEN s.status = '1' THEN s.nim END) as total_siswa_kelas,
+                       COALESCE(COUNT(ps.id), 0) as jumlah_kesiangan,
+                       COUNT(DISTINCT ps.nim) as jumlah_siswa,
+                       COALESCE(SUM(CASE WHEN ps.pelanggaran_id = 111 THEN 1 ELSE 0 END), 0) as jml_kurang_10,
+                       COALESCE(SUM(CASE WHEN ps.pelanggaran_id IN (112, 53) THEN 1 ELSE 0 END), 0) as jml_lebih_10,
+                       COALESCE(SUM(COALESCE(ps.pelanggaran_point, 0)), 0) as total_poin
                 FROM tbl_rombel r
                 JOIN tbl_tahunajaran ta ON ta.tahun_id = r.tahun_id
                 LEFT JOIN tbl_guru g ON g.guru_id = r.walikelas_id
-                LEFT JOIN tbl_siswa s ON s.rombel_id = r.rombel_id
-                LEFT JOIN tbl_pelanggaran_siswa ps ON ps.nim = s.nim AND ps.pelanggaran_id IN (111, 112, 53)";
-        
-        if ($tahun !== null) {
-            $sql .= " AND ps.pelanggaran_tgl LIKE '%" . $tahun . "%'";
-            
-            if ($semester === 'ganjil') {
-                $sql .= " AND MONTH(ps.pelanggaran_tgl) BETWEEN 7 AND 12";
-            } elseif ($semester === 'genap') {
-                $sql .= " AND MONTH(ps.pelanggaran_tgl) BETWEEN 1 AND 6";
-            }
+                LEFT JOIN tbl_siswa s ON s.rombel_id = r.rombel_id AND s.status = '1'
+                LEFT JOIN tbl_pelanggaran_siswa ps ON ps.nim = s.nim AND ps.pelanggaran_id IN (111, 112, 53){$join_date_sql}
+                WHERE ta.status = 'aktif'";
+
+        $params = $date_params;
+        if ($rombel_id !== null && $rombel_id !== '' && is_numeric($rombel_id)) {
+            $sql .= " AND r.rombel_id = ?";
+            $params[] = (int) $rombel_id;
         }
-        
-        $sql .= " WHERE ta.status = 'aktif'
-                  GROUP BY r.rombel_id, r.rombel_nama, g.guru_namalengkap
+
+        $sql .= " GROUP BY r.rombel_id, r.rombel_nama, r.no_urut, g.guru_namalengkap
                   ORDER BY jumlah_kesiangan DESC, r.no_urut ASC";
-        
-        return $this->db->query($sql);
-    }
 
-    public function get_detail_kesiangan_per_kelas($rombel_id, $tahun = null, $semester = null) {
-        $this->db->select('ps.id as pelanggaran_siswa_id, s.nim, s.nama, r.rombel_nama, ps.pelanggaran_tgl, p.pelanggaran_nama');
-        $this->db->from('tbl_pelanggaran_siswa ps');
-        $this->db->join('tbl_siswa s', 's.nim = ps.nim');
-        $this->db->join('tbl_rombel r', 'r.rombel_id = s.rombel_id');
-        $this->db->join('tbl_tahunajaran ta', 'ta.tahun_id = r.tahun_id');
-        $this->db->join('tbl_pelanggaran p', 'p.pelanggaran_id = ps.pelanggaran_id', 'left');
-        $this->db->where_in('ps.pelanggaran_id', [111, 112, 53]);
-        $this->db->where('s.rombel_id', $rombel_id);
-        $this->db->where('ta.status', 'aktif');
-        
-        if ($tahun !== null) {
-            $this->db->like('ps.pelanggaran_tgl', $tahun);
-            if ($semester === 'ganjil') {
-                $this->db->where('MONTH(ps.pelanggaran_tgl) >=', 7);
-                $this->db->where('MONTH(ps.pelanggaran_tgl) <=', 12);
-            } elseif ($semester === 'genap') {
-                $this->db->where('MONTH(ps.pelanggaran_tgl) >=', 1);
-                $this->db->where('MONTH(ps.pelanggaran_tgl) <=', 6);
-            }
-        }
-        
-        $this->db->order_by('ps.pelanggaran_tgl', 'DESC');
-        return $this->db->get();
-    }
-
-    public function get_kesiangan_per_minggu($rombel_id, $tahun = null, $semester = null) {
-        $sql = "SELECT 
-                    YEARWEEK(ps.pelanggaran_tgl, 1) as tahun_minggu,
-                    DATE_FORMAT(MIN(ps.pelanggaran_tgl), '%d %M %Y') as minggu_mulai,
-                    DATE_FORMAT(MAX(ps.pelanggaran_tgl), '%d %M %Y') as minggu_selesai,
-                    COUNT(ps.nim) as jumlah_kesiangan
-                FROM tbl_pelanggaran_siswa ps
-                JOIN tbl_siswa s ON s.nim = ps.nim
-                JOIN tbl_rombel r ON r.rombel_id = s.rombel_id
-                JOIN tbl_tahunajaran ta ON ta.tahun_id = r.tahun_id
-                WHERE ps.pelanggaran_id IN (111, 112, 53)
-                AND s.rombel_id = ?
-                AND ta.status = 'aktif'";
-
-        
-        $params = array($rombel_id);
-        
-        if ($tahun !== null) {
-            $sql .= " AND ps.pelanggaran_tgl LIKE ?";
-            $params[] = '%' . $tahun . '%';
-            
-            if ($semester === 'ganjil') {
-                $sql .= " AND MONTH(ps.pelanggaran_tgl) BETWEEN 7 AND 12";
-            } elseif ($semester === 'genap') {
-                $sql .= " AND MONTH(ps.pelanggaran_tgl) BETWEEN 1 AND 6";
-            }
-        }
-        
-        $sql .= " GROUP BY YEARWEEK(ps.pelanggaran_tgl, 1)
-                  ORDER BY tahun_minggu DESC";
-        
         return $this->db->query($sql, $params);
     }
 
-    public function get_tren_kesiangan_bulanan($tahun = null, $semester = null) {
-        $tahun = ($tahun !== null) ? $tahun : date('Y');
+    public function get_detail_kesiangan_per_kelas($rombel_id, $tahun = null, $semester = null, $bulan = null, $start_date = null, $end_date = null) {
+        $filters = $this->_normalize_kesiangan_filters($tahun, $semester, $bulan, $start_date, $end_date);
+        list($date_clauses, $date_params) = $this->_build_kesiangan_date_sql('ps', $filters);
+
+        $sql = "SELECT ps.id as pelanggaran_siswa_id,
+                       s.nim,
+                       s.nama,
+                       r.rombel_nama,
+                       ps.pelanggaran_tgl,
+                       ps.pelanggaran_id,
+                       COALESCE(ps.pelanggaran_point, 0) as pelanggaran_point,
+                       ps.keterangan,
+                       p.pelanggaran_nama,
+                       COALESCE(MAX(gr.guru_namalengkap), ps.guru_nip, '-') as nama_pencatat
+                FROM tbl_pelanggaran_siswa ps
+                JOIN tbl_siswa s ON s.nim = ps.nim
+                JOIN tbl_rombel r ON r.rombel_id = s.rombel_id
+                LEFT JOIN tbl_pelanggaran p ON p.pelanggaran_id = ps.pelanggaran_id
+                LEFT JOIN tbl_guru gr ON gr.guru_nip IS NOT NULL AND gr.guru_nip != '' AND gr.guru_nip = ps.guru_nip
+                WHERE ps.pelanggaran_id IN (111, 112, 53)
+                AND s.rombel_id = ?
+                AND s.status = '1'";
+
+        $params = array((int) $rombel_id);
+        if (!empty($date_clauses)) {
+            $sql .= ' AND ' . implode(' AND ', $date_clauses);
+            $params = array_merge($params, $date_params);
+        }
+
+        $sql .= " GROUP BY ps.id, s.nim, s.nama, r.rombel_nama, ps.pelanggaran_tgl, ps.pelanggaran_id, ps.pelanggaran_point, ps.keterangan, p.pelanggaran_nama, ps.guru_nip
+                  ORDER BY ps.pelanggaran_tgl DESC, ps.id DESC";
+
+        return $this->db->query($sql, $params);
+    }
+
+    public function get_kesiangan_per_minggu($rombel_id, $tahun = null, $semester = null, $bulan = null, $start_date = null, $end_date = null) {
+        $filters = $this->_normalize_kesiangan_filters($tahun, $semester, $bulan, $start_date, $end_date);
+        list($date_clauses, $date_params) = $this->_build_kesiangan_date_sql('ps', $filters);
+
+        $sql = "SELECT YEARWEEK(ps.pelanggaran_tgl, 1) as tahun_minggu,
+                       DATE_FORMAT(MIN(ps.pelanggaran_tgl), '%d %M %Y') as minggu_mulai,
+                       DATE_FORMAT(MAX(ps.pelanggaran_tgl), '%d %M %Y') as minggu_selesai,
+                       MIN(ps.pelanggaran_tgl) as tgl_mulai,
+                       MAX(ps.pelanggaran_tgl) as tgl_selesai,
+                       COUNT(ps.id) as jumlah_kesiangan,
+                       COUNT(DISTINCT ps.nim) as jumlah_siswa
+                FROM tbl_pelanggaran_siswa ps
+                JOIN tbl_siswa s ON s.nim = ps.nim
+                JOIN tbl_rombel r ON r.rombel_id = s.rombel_id
+                WHERE ps.pelanggaran_id IN (111, 112, 53)
+                AND s.rombel_id = ?
+                AND s.status = '1'";
+
+        $params = array((int) $rombel_id);
+        if (!empty($date_clauses)) {
+            $sql .= ' AND ' . implode(' AND ', $date_clauses);
+            $params = array_merge($params, $date_params);
+        }
+
+        $sql .= " GROUP BY YEARWEEK(ps.pelanggaran_tgl, 1)
+                  ORDER BY tahun_minggu DESC";
+
+        return $this->db->query($sql, $params);
+    }
+
+    public function get_tren_kesiangan_bulanan($tahun = null, $semester = null, $rombel_id = null) {
+        $filters = $this->_normalize_kesiangan_filters($tahun, $semester);
+        $target_tahun = $filters['tahun'] !== null ? $filters['tahun'] : date('Y');
+        $filters['tahun'] = $target_tahun;
+        list($date_clauses, $date_params) = $this->_build_kesiangan_date_sql('ps', $filters);
+
         $sql = "SELECT MONTH(ps.pelanggaran_tgl) as bulan, COUNT(ps.id) as total
                 FROM tbl_pelanggaran_siswa ps
                 JOIN tbl_siswa s ON s.nim = ps.nim
@@ -696,30 +825,201 @@ public function get_detail_pelanggaran_by_nims($nims, $tahun) {
                 JOIN tbl_tahunajaran ta ON ta.tahun_id = r.tahun_id
                 WHERE ps.pelanggaran_id IN (111, 112, 53)
                 AND ta.status = 'aktif'
-                AND ps.pelanggaran_tgl LIKE ?";
+                AND s.status = '1'";
 
-        if ($semester === 'ganjil') {
-            $sql .= " AND MONTH(ps.pelanggaran_tgl) BETWEEN 7 AND 12";
-        } else {
-            $sql .= " AND MONTH(ps.pelanggaran_tgl) BETWEEN 1 AND 6";
+        $params = array();
+        if (!empty($date_clauses)) {
+            $sql .= ' AND ' . implode(' AND ', $date_clauses);
+            $params = array_merge($params, $date_params);
+        }
+        if ($rombel_id !== null && $rombel_id !== '' && is_numeric($rombel_id)) {
+            $sql .= " AND s.rombel_id = ?";
+            $params[] = (int) $rombel_id;
         }
 
         $sql .= " GROUP BY MONTH(ps.pelanggaran_tgl) ORDER BY bulan ASC";
 
-        $res = $this->db->query($sql, array($tahun . '%'))->result();
+        $res = $this->db->query($sql, $params)->result();
 
-        $bulan_map = [];
+        $bulan_map = array();
         foreach ($res as $row) {
-            $bulan_map[(int)$row->bulan] = (int)$row->total;
+            $bulan_map[(int) $row->bulan] = (int) $row->total;
         }
 
-        $months = ($semester === 'ganjil') ? [7, 8, 9, 10, 11, 12] : [1, 2, 3, 4, 5, 6];
-        $result = [];
+        if ($filters['semester'] === 'ganjil') {
+            $months = array(7, 8, 9, 10, 11, 12);
+        } elseif ($filters['semester'] === 'genap') {
+            $months = array(1, 2, 3, 4, 5, 6);
+        } else {
+            $months = array(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12);
+        }
+
+        $result = array();
         foreach ($months as $m) {
             $result[] = isset($bulan_map[$m]) ? $bulan_map[$m] : 0;
         }
 
         return $result;
+    }
+
+    public function get_rekap_kesiangan_per_siswa($tahun = null, $semester = null, $bulan = null, $start_date = null, $end_date = null, $rombel_id = null, $limit = 50) {
+        $filters = $this->_normalize_kesiangan_filters($tahun, $semester, $bulan, $start_date, $end_date);
+        list($date_clauses, $date_params) = $this->_build_kesiangan_date_sql('ps', $filters);
+
+        $sql = "SELECT s.nim,
+                       s.nama,
+                       r.rombel_id,
+                       COALESCE(r.rombel_nama, 'Tanpa Rombel') as rombel_nama,
+                       COALESCE(g.guru_namalengkap, '-') as nama_walikelas,
+                       COUNT(ps.id) as jumlah_kesiangan,
+                       COALESCE(SUM(CASE WHEN ps.pelanggaran_id = 111 THEN 1 ELSE 0 END), 0) as jml_kurang_10,
+                       COALESCE(SUM(CASE WHEN ps.pelanggaran_id IN (112, 53) THEN 1 ELSE 0 END), 0) as jml_lebih_10,
+                       COALESCE(SUM(COALESCE(ps.pelanggaran_point, 0)), 0) as total_poin,
+                       MAX(ps.pelanggaran_tgl) as terakhir_terlambat
+                FROM tbl_pelanggaran_siswa ps
+                JOIN tbl_siswa s ON s.nim = ps.nim
+                LEFT JOIN tbl_rombel r ON r.rombel_id = s.rombel_id
+                LEFT JOIN tbl_guru g ON g.guru_id = r.walikelas_id
+                WHERE ps.pelanggaran_id IN (111, 112, 53)
+                AND s.status = '1'";
+
+        $params = array();
+        if (!empty($date_clauses)) {
+            $sql .= ' AND ' . implode(' AND ', $date_clauses);
+            $params = array_merge($params, $date_params);
+        }
+
+        if ($rombel_id !== null && $rombel_id !== '' && is_numeric($rombel_id)) {
+            $sql .= " AND s.rombel_id = ?";
+            $params[] = (int) $rombel_id;
+        }
+
+        $sql .= " GROUP BY s.nim, s.nama, r.rombel_id, r.rombel_nama, g.guru_namalengkap
+                  ORDER BY jumlah_kesiangan DESC, total_poin DESC, s.nama ASC";
+
+        if ($limit !== null && is_numeric($limit) && (int) $limit > 0) {
+            $sql .= " LIMIT " . (int) $limit;
+        }
+
+        return $this->db->query($sql, $params);
+    }
+
+    public function get_detail_kesiangan_filtered($tahun = null, $semester = null, $bulan = null, $start_date = null, $end_date = null, $rombel_id = null, $limit = 500) {
+        $filters = $this->_normalize_kesiangan_filters($tahun, $semester, $bulan, $start_date, $end_date);
+        list($date_clauses, $date_params) = $this->_build_kesiangan_date_sql('ps', $filters);
+
+        $sql = "SELECT ps.id as pelanggaran_siswa_id,
+                       s.nim,
+                       s.nama,
+                       r.rombel_id,
+                       COALESCE(r.rombel_nama, 'Tanpa Rombel') as rombel_nama,
+                       ps.pelanggaran_tgl,
+                       ps.pelanggaran_id,
+                       COALESCE(ps.pelanggaran_point, 0) as pelanggaran_point,
+                       ps.keterangan,
+                       p.pelanggaran_nama,
+                       COALESCE(MAX(gr.guru_namalengkap), ps.guru_nip, '-') as nama_pencatat
+                FROM tbl_pelanggaran_siswa ps
+                JOIN tbl_siswa s ON s.nim = ps.nim
+                LEFT JOIN tbl_rombel r ON r.rombel_id = s.rombel_id
+                LEFT JOIN tbl_pelanggaran p ON p.pelanggaran_id = ps.pelanggaran_id
+                LEFT JOIN tbl_guru gr ON gr.guru_nip IS NOT NULL AND gr.guru_nip != '' AND gr.guru_nip = ps.guru_nip
+                WHERE ps.pelanggaran_id IN (111, 112, 53)
+                AND s.status = '1'";
+
+        $params = array();
+        if (!empty($date_clauses)) {
+            $sql .= ' AND ' . implode(' AND ', $date_clauses);
+            $params = array_merge($params, $date_params);
+        }
+
+        if ($rombel_id !== null && $rombel_id !== '' && is_numeric($rombel_id)) {
+            $sql .= " AND s.rombel_id = ?";
+            $params[] = (int) $rombel_id;
+        }
+
+        $sql .= " GROUP BY ps.id, s.nim, s.nama, r.rombel_id, r.rombel_nama, ps.pelanggaran_tgl, ps.pelanggaran_id, ps.pelanggaran_point, ps.keterangan, p.pelanggaran_nama, ps.guru_nip
+                  ORDER BY ps.pelanggaran_tgl DESC, ps.id DESC";
+
+        if ($limit !== null && is_numeric($limit) && (int) $limit > 0) {
+            $sql .= " LIMIT " . (int) $limit;
+        }
+
+        return $this->db->query($sql, $params);
+    }
+
+    public function get_tahun_kesiangan_tersedia() {
+        $sql = "SELECT DISTINCT YEAR(pelanggaran_tgl) as tahun
+                FROM tbl_pelanggaran_siswa
+                WHERE pelanggaran_id IN (111, 112, 53)
+                AND pelanggaran_tgl IS NOT NULL
+                ORDER BY tahun DESC";
+        $rows = $this->db->query($sql)->result();
+
+        $years = array((int) date('Y'));
+        foreach ($rows as $row) {
+            $y = (int) $row->tahun;
+            if ($y >= 2020 && !in_array($y, $years, true)) {
+                $years[] = $y;
+            }
+        }
+        rsort($years);
+        return $years;
+    }
+
+    public function get_rombel_aktif_list() {
+        $sql = "SELECT r.rombel_id, r.rombel_nama, r.no_urut
+                FROM tbl_rombel r
+                JOIN tbl_tahunajaran ta ON ta.tahun_id = r.tahun_id
+                WHERE ta.status = 'aktif'
+                ORDER BY r.no_urut ASC, r.rombel_nama ASC";
+        return $this->db->query($sql)->result();
+    }
+
+    public function get_ringkasan_kesiangan_global($tahun = null, $semester = null, $bulan = null, $start_date = null, $end_date = null, $rombel_id = null) {
+        $filters = $this->_normalize_kesiangan_filters($tahun, $semester, $bulan, $start_date, $end_date);
+        list($date_clauses, $date_params) = $this->_build_kesiangan_date_sql('ps', $filters);
+
+        $sql = "SELECT COUNT(ps.id) as total_kejadian,
+                       COUNT(DISTINCT ps.nim) as total_siswa_unik,
+                       COUNT(DISTINCT CASE WHEN ta.status = 'aktif' THEN r.rombel_id END) as total_kelas_terlibat,
+                       COALESCE(SUM(COALESCE(ps.pelanggaran_point, 0)), 0) as total_poin,
+                       COALESCE(SUM(CASE WHEN ps.pelanggaran_id = 111 THEN 1 ELSE 0 END), 0) as jml_kurang_10,
+                       COALESCE(SUM(CASE WHEN ps.pelanggaran_id IN (112, 53) THEN 1 ELSE 0 END), 0) as jml_lebih_10,
+                       COALESCE(SUM(CASE WHEN ta.status = 'aktif' THEN 1 ELSE 0 END), 0) as kejadian_terkelas,
+                       COALESCE(SUM(CASE WHEN ta.status IS NULL OR ta.status != 'aktif' THEN 1 ELSE 0 END), 0) as kejadian_tanpa_rombel
+                FROM tbl_pelanggaran_siswa ps
+                JOIN tbl_siswa s ON s.nim = ps.nim
+                LEFT JOIN tbl_rombel r ON r.rombel_id = s.rombel_id
+                LEFT JOIN tbl_tahunajaran ta ON ta.tahun_id = r.tahun_id
+                WHERE ps.pelanggaran_id IN (111, 112, 53)
+                AND s.status = '1'";
+
+        $params = array();
+        if (!empty($date_clauses)) {
+            $sql .= ' AND ' . implode(' AND ', $date_clauses);
+            $params = array_merge($params, $date_params);
+        }
+
+        if ($rombel_id !== null && $rombel_id !== '' && is_numeric($rombel_id)) {
+            $sql .= " AND s.rombel_id = ?";
+            $params[] = (int) $rombel_id;
+        }
+
+        $row = $this->db->query($sql, $params)->row();
+        if (!$row) {
+            return (object) array(
+                'total_kejadian' => 0,
+                'total_siswa_unik' => 0,
+                'total_kelas_terlibat' => 0,
+                'total_poin' => 0,
+                'jml_kurang_10' => 0,
+                'jml_lebih_10' => 0,
+                'kejadian_terkelas' => 0,
+                'kejadian_tanpa_rombel' => 0,
+            );
+        }
+        return $row;
     }
     
     public function get_rekap_netto($tahun = null) {

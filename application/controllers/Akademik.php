@@ -2955,14 +2955,39 @@ class Akademik extends CI_Controller
 
     public function delete_kuis($id)
     {
-        $k = $this->Kuis_model->get_kuis_by_id($id);
-        if ($k) {
-            $jid = $k->jadwal_id;
-            $this->Kuis_model->delete_kuis($id);
-            $this->session->set_flashdata('success', 'Kuis berhasil dihapus');
-            redirect('akademik/kuis/' . $jid);
+        $level = $this->session->userdata('level');
+        $current_role = $this->session->userdata('current_role') ?: $level;
+        $allowed_roles = ['administrator', 'admin', 'superadmin', 'guru'];
+        if (!in_array($level, $allowed_roles, true) && !in_array($current_role, $allowed_roles, true)) {
+            $this->session->set_flashdata('error', 'Akses ditolak!');
+            redirect('home');
+            return;
         }
-        redirect('akademik/jadwal');
+
+        $id = (int) $id;
+        $k = $this->Kuis_model->get_kuis_by_id($id);
+        if (!$k) {
+            $this->session->set_flashdata('error', 'Kuis tidak ditemukan.');
+            redirect('akademik/jadwal');
+            return;
+        }
+
+        $jid = $k->jadwal_id;
+        if ($this->Kuis_model->has_student_data($id)) {
+            $this->session->set_flashdata('error', 'Kuis tidak dapat dihapus karena sudah terdapat isi data pengerjaan/hasil kuis siswa.');
+            redirect('akademik/kuis/' . $jid);
+            return;
+        }
+
+        if ($this->Kuis_model->delete_kuis($id)) {
+            if (function_exists('log_activity')) {
+                log_activity('HAPUS_DATA', 'Menghapus kuis ID ' . $id . ' (' . ($k->judul ?? '') . ') pada jadwal ID ' . $jid);
+            }
+            $this->session->set_flashdata('success', 'Kuis berhasil dihapus.');
+        } else {
+            $this->session->set_flashdata('error', 'Kuis tidak dapat dihapus karena sudah terdapat isi data pengerjaan/hasil kuis siswa atau gagal diproses.');
+        }
+        redirect('akademik/kuis/' . $jid);
     }
 
     public function preview_kuis($id)
@@ -3335,6 +3360,14 @@ class Akademik extends CI_Controller
     {
         if ($this->session->userdata('level') != 'administrator' && $this->session->userdata('level') != 'guru') {
             $this->output->set_content_type('application/json')->set_output(json_encode(['status' => false, 'message' => 'Akses ditolak']));
+            return;
+        }
+
+        if (!$this->db->table_exists('tbl_kuis_hasil_arsip') || !$this->db->table_exists('tbl_kuis_remedial')) {
+            $this->output->set_status_header(503)->set_content_type('application/json')->set_output(json_encode([
+                'status' => false,
+                'message' => 'Skema remedial belum tersedia. Periksa dan jalankan migration yang diperlukan di application/migrations/sql/202612100001_kuis_hasil_arsip.sql atau 202612100002_kuis_remedial.sql.'
+            ]));
             return;
         }
 

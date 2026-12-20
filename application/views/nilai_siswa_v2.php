@@ -255,7 +255,16 @@
     </div>
 
     <div class="px-3 mt-4">
-
+    <?php $hide_nilai_sementara = true; ?>
+    <?php if ($hide_nilai_sementara): ?>
+        <div class="card border-0 shadow-sm rounded-4 text-center p-4 p-md-5 bg-white">
+            <div class="mx-auto mb-3 rounded-circle bg-warning bg-opacity-15 text-warning d-flex align-items-center justify-content-center" style="width: 68px; height: 68px;">
+                <i class="bi bi-hourglass-split fs-2"></i>
+            </div>
+            <h5 class="fw-bold text-dark mb-1">Nilai Belum Update, tunggu</h5>
+            <p class="text-muted small mb-0">Data nilai rapor belum ditampilkan karena pembagian rapor belum dilaksanakan.</p>
+        </div>
+    <?php else: ?>
     <!-- Grade Level Navigation -->
     <div class="text-center">
         <div class="nav nav-pills nav-pills-premium" id="gradeLevelTab" role="tablist">
@@ -372,6 +381,7 @@
                 </div>
         <?php endforeach; ?>
     </div>
+    <?php endif; ?>
 </div>
 
 <!-- ================= MODALS ================= -->

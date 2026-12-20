@@ -312,7 +312,42 @@
     endif; ?>
 
     <div class="px-4">
-
+        <?php
+        $CI =& get_instance();
+        $CI->load->model('Web_model');
+        $web_profil = $CI->Web_model->get_profil();
+        $visi_text = trim((string) ($web_profil->visi ?? ''));
+        $misi_text = trim((string) ($web_profil->misi ?? ''));
+        if ($visi_text !== '' || $misi_text !== ''):
+        ?>
+        <div class="card border-0 shadow-sm rounded-4 mb-4 reveal" style="background: #ffffff; border-left: 4px solid #2563eb !important; animation-delay: 0.45s;">
+            <div class="card-body p-3">
+                <div class="d-flex align-items-center justify-content-between mb-2" data-bs-toggle="collapse" data-bs-target="#collapseVisiMisiSiswa" role="button" aria-expanded="true" style="cursor: pointer;">
+                    <div class="d-flex align-items-center gap-2">
+                        <span class="rounded-3 bg-primary bg-opacity-10 text-primary d-inline-flex align-items-center justify-content-center" style="width: 30px; height: 30px;">
+                            <i class="bi bi-compass-fill"></i>
+                        </span>
+                        <h6 class="fw-bold mb-0 outfit text-dark">Visi &amp; Misi Sekolah</h6>
+                    </div>
+                    <i class="bi bi-chevron-down text-muted small"></i>
+                </div>
+                <div class="collapse show" id="collapseVisiMisiSiswa">
+                    <?php if ($visi_text !== ''): ?>
+                        <div class="mb-2">
+                            <div class="small fw-bold text-primary mb-1">Visi</div>
+                            <div class="small text-dark" style="line-height: 1.55;"><?= nl2br(htmlspecialchars($visi_text)) ?></div>
+                        </div>
+                    <?php endif; ?>
+                    <?php if ($misi_text !== ''): ?>
+                        <div>
+                            <div class="small fw-bold text-success mb-1">Misi</div>
+                            <div class="small text-secondary" style="line-height: 1.55;"><?= nl2br(htmlspecialchars($misi_text)) ?></div>
+                        </div>
+                    <?php endif; ?>
+                </div>
+            </div>
+        </div>
+        <?php endif; ?>
 
         <!-- MANDATORY SERVICES -->
         <div class="mb-4 reveal" style="animation-delay: 0.5s;">

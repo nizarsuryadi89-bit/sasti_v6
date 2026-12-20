@@ -12,6 +12,8 @@ defined('BASEPATH') OR exit('No direct script access allowed');
  * @property Siswa_model $Siswa_model
  * @property Surat_model $Surat_model
  * @property Pelanggaran_model $Pelanggaran_model
+ * @property Sekolah_model $Sekolah_model
+ * @property Dompdf_library $dompdf_library
  */
 class Surat extends CI_Controller
 {
@@ -582,48 +584,134 @@ class Surat extends CI_Controller
 
     public function rekap_kesiangan()
     {
-        // Hanya data tahun saat ini
-        $tahun = date('Y');
-        
-        $get_semester = $this->input->get('semester');
-        // Default ke semester berjalan berdasarkan bulan
-        if ($get_semester === NULL) {
-            $bulan = date('n');
-            $semester = ($bulan >= 7) ? 'ganjil' : 'genap';
-        } else {
-            $semester = $get_semester;
+        $filters = $this->_parse_kesiangan_filters();
+        $export = $this->input->get('export', TRUE);
+
+        if ($export === 'excel') {
+            $this->_export_kesiangan_excel($filters);
+            return;
+        }
+        if ($export === 'pdf') {
+            $this->_render_rekap_kesiangan_pdf($filters);
+            return;
+        }
+
+        $rekap_per_kelas = $this->Pelanggaran_model->get_rekap_kesiangan_per_kelas(
+            $filters['tahun'],
+            $filters['semester'],
+            $filters['bulan'],
+            $filters['start_date'],
+            $filters['end_date'],
+            $filters['rombel_id']
+        )->result();
+
+        $ringkasan_global = $this->Pelanggaran_model->get_ringkasan_kesiangan_global(
+            $filters['tahun'],
+            $filters['semester'],
+            $filters['bulan'],
+            $filters['start_date'],
+            $filters['end_date'],
+            $filters['rombel_id']
+        );
+
+        $top_siswa_kesiangan = $this->Pelanggaran_model->get_rekap_kesiangan_per_siswa(
+            $filters['tahun'],
+            $filters['semester'],
+            $filters['bulan'],
+            $filters['start_date'],
+            $filters['end_date'],
+            $filters['rombel_id'],
+            30
+        )->result();
+
+        $tren_bulanan = $this->Pelanggaran_model->get_tren_kesiangan_bulanan(
+            $filters['tahun'] === 'semua' ? date('Y') : $filters['tahun'],
+            $filters['semester'],
+            $filters['rombel_id']
+        );
+
+        $rombel_list = $this->Pelanggaran_model->get_rombel_aktif_list();
+        $selected_rombel_nama = '';
+        if (!empty($filters['rombel_id'])) {
+            foreach ($rombel_list as $rb) {
+                if ((int) $rb->rombel_id === (int) $filters['rombel_id']) {
+                    $selected_rombel_nama = $rb->rombel_nama;
+                    break;
+                }
+            }
         }
 
         $data = array(
             'judul' => 'Rekap Kesiangan per Kelas',
-            'rekap_kesiangan_per_kelas' => $this->Pelanggaran_model->get_rekap_kesiangan_per_kelas($tahun, $semester)->result(),
-            'tren_bulanan' => $this->Pelanggaran_model->get_tren_kesiangan_bulanan($tahun, $semester),
-            'tahun' => $tahun,
-            'semester' => $semester,
+            'rekap_kesiangan_per_kelas' => $rekap_per_kelas,
+            'ringkasan_global' => $ringkasan_global,
+            'top_siswa_kesiangan' => $top_siswa_kesiangan,
+            'tren_bulanan' => $tren_bulanan,
+            'tahun_list' => $this->Pelanggaran_model->get_tahun_kesiangan_tersedia(),
+            'rombel_list' => $rombel_list,
+            'bulan_list' => $this->_get_nama_bulan_map(),
+            'tahun' => $filters['tahun'],
+            'semester' => $filters['semester'],
+            'bulan' => $filters['bulan'],
+            'start_date' => $filters['start_date'],
+            'end_date' => $filters['end_date'],
+            'rombel_id' => $filters['rombel_id'],
+            'selected_rombel_nama' => $selected_rombel_nama,
+            'periode_label' => $filters['periode_label'],
+            'filter_query' => $filters['filter_query'],
         );
 
-        $this->load->view('head');
+        $this->load->view('head', $data);
         $this->load->view('rekap_kesiangan', $data);
-        $this->load->view('footer');
+        $this->load->view('footer', $data);
     }
 
-    public function detail_kesiangan_kelas($rombel_id)
+    public function cetak_rekap_kesiangan_pdf()
     {
-        $get_tahun = $this->input->get('tahun');
-        $tahun = ($get_tahun !== NULL) ? $get_tahun : date('Y');
-        
-        $get_semester = $this->input->get('semester');
-        if ($get_semester === NULL) {
-            $bulan = date('n');
-            $semester = ($bulan >= 7) ? 'ganjil' : 'genap';
-        } else {
-            $semester = $get_semester;
+        $filters = $this->_parse_kesiangan_filters();
+        $this->_render_rekap_kesiangan_pdf($filters);
+    }
+
+    public function detail_kesiangan_kelas($rombel_id = null)
+    {
+        if (empty($rombel_id) || !is_numeric($rombel_id)) {
+            $this->session->set_flashdata('error', 'Kelas tidak valid.');
+            redirect('surat/rekap_kesiangan');
+            return;
         }
 
-        // Ambil data detail kesiangan
-        $detail_kesiangan = $this->Pelanggaran_model->get_detail_kesiangan_per_kelas($rombel_id, $tahun, $semester)->result();
+        $rombel_id = (int) $rombel_id;
+        $filters = $this->_parse_kesiangan_filters($rombel_id);
+        $export = $this->input->get('export', TRUE);
 
-        // Ambil data rombel dan wali kelas
+        if ($export === 'pdf') {
+            $this->_render_rekap_kesiangan_pdf($filters, $rombel_id);
+            return;
+        }
+        if ($export === 'excel') {
+            $this->_export_kesiangan_excel($filters, $rombel_id);
+            return;
+        }
+
+        $detail_kesiangan = $this->Pelanggaran_model->get_detail_kesiangan_per_kelas(
+            $rombel_id,
+            $filters['tahun'],
+            $filters['semester'],
+            $filters['bulan'],
+            $filters['start_date'],
+            $filters['end_date']
+        )->result();
+
+        $rekap_siswa_kelas = $this->Pelanggaran_model->get_rekap_kesiangan_per_siswa(
+            $filters['tahun'],
+            $filters['semester'],
+            $filters['bulan'],
+            $filters['start_date'],
+            $filters['end_date'],
+            $rombel_id,
+            null
+        )->result();
+
         $rombel_data = $this->db->select('r.rombel_nama, g.guru_namalengkap as nama_walikelas')
             ->from('tbl_rombel r')
             ->join('tbl_guru g', 'g.guru_id = r.walikelas_id', 'left')
@@ -631,23 +719,475 @@ class Surat extends CI_Controller
             ->get()
             ->row();
 
-        // Ambil statistik kesiangan per minggu
-        $kesiangan_per_minggu = $this->Pelanggaran_model->get_kesiangan_per_minggu($rombel_id, $tahun, $semester)->result();
+        $kesiangan_per_minggu = $this->Pelanggaran_model->get_kesiangan_per_minggu(
+            $rombel_id,
+            $filters['tahun'],
+            $filters['semester'],
+            $filters['bulan'],
+            $filters['start_date'],
+            $filters['end_date']
+        )->result();
 
         $data = array(
             'judul' => 'Detail Kesiangan per Kelas',
             'detail_kesiangan' => $detail_kesiangan,
+            'rekap_siswa_kelas' => $rekap_siswa_kelas,
             'rombel_id' => $rombel_id,
             'rombel_nama' => $rombel_data ? $rombel_data->rombel_nama : '-',
             'nama_walikelas' => $rombel_data ? $rombel_data->nama_walikelas : '-',
-            'tahun' => $tahun,
-            'semester' => $semester,
+            'tahun_list' => $this->Pelanggaran_model->get_tahun_kesiangan_tersedia(),
+            'bulan_list' => $this->_get_nama_bulan_map(),
+            'tahun' => $filters['tahun'],
+            'semester' => $filters['semester'],
+            'bulan' => $filters['bulan'],
+            'start_date' => $filters['start_date'],
+            'end_date' => $filters['end_date'],
+            'periode_label' => $filters['periode_label'],
+            'filter_query' => $filters['filter_query'],
             'kesiangan_per_minggu' => $kesiangan_per_minggu,
         );
 
-        $this->load->view('head');
+        $this->load->view('head', $data);
         $this->load->view('detail_kesiangan_kelas', $data);
-        $this->load->view('footer');
+        $this->load->view('footer', $data);
+    }
+
+    public function cetak_detail_kesiangan_kelas_pdf($rombel_id = null)
+    {
+        if (empty($rombel_id) || !is_numeric($rombel_id)) {
+            $this->session->set_flashdata('error', 'Kelas tidak valid.');
+            redirect('surat/rekap_kesiangan');
+            return;
+        }
+
+        $rombel_id = (int) $rombel_id;
+        $filters = $this->_parse_kesiangan_filters($rombel_id);
+        $this->_render_rekap_kesiangan_pdf($filters, $rombel_id);
+    }
+
+    private function _get_nama_bulan_map()
+    {
+        return array(
+            1 => 'Januari',
+            2 => 'Februari',
+            3 => 'Maret',
+            4 => 'April',
+            5 => 'Mei',
+            6 => 'Juni',
+            7 => 'Juli',
+            8 => 'Agustus',
+            9 => 'September',
+            10 => 'Oktober',
+            11 => 'November',
+            12 => 'Desember',
+        );
+    }
+
+    private function _valid_iso_date($val)
+    {
+        if ($val === NULL || $val === '') {
+            return '';
+        }
+        $val = trim((string) $val);
+        if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $val, $m)) {
+            return '';
+        }
+        return checkdate((int) $m[2], (int) $m[3], (int) $m[1]) ? $val : '';
+    }
+
+    private function _parse_kesiangan_filters($forced_rombel_id = null)
+    {
+        $raw_tahun = $this->input->get('tahun', TRUE);
+        if ($raw_tahun === NULL || $raw_tahun === '') {
+            $tahun = date('Y');
+        } elseif ($raw_tahun === 'semua') {
+            $tahun = 'semua';
+        } elseif (preg_match('/^\d{4}$/', (string) $raw_tahun)) {
+            $tahun = (string) $raw_tahun;
+        } else {
+            $tahun = date('Y');
+        }
+
+        $raw_semester = $this->input->get('semester', TRUE);
+        if ($raw_semester === NULL || $raw_semester === '') {
+            $bulan_now = (int) date('n');
+            $semester = ($bulan_now >= 7) ? 'ganjil' : 'genap';
+        } elseif (in_array($raw_semester, array('ganjil', 'genap', 'semua'), true)) {
+            $semester = $raw_semester;
+        } else {
+            $semester = ((int) date('n') >= 7) ? 'ganjil' : 'genap';
+        }
+
+        $raw_bulan = $this->input->get('bulan', TRUE);
+        $bulan = '';
+        if ($raw_bulan !== NULL && $raw_bulan !== '' && is_numeric($raw_bulan)) {
+            $b = (int) $raw_bulan;
+            if ($b >= 1 && $b <= 12) {
+                $bulan = (string) $b;
+            }
+        }
+
+        $start_date = $this->_valid_iso_date($this->input->get('start_date', TRUE));
+        $end_date = $this->_valid_iso_date($this->input->get('end_date', TRUE));
+        if ($start_date !== '' && $end_date !== '' && $start_date > $end_date) {
+            $tmp = $start_date;
+            $start_date = $end_date;
+            $end_date = $tmp;
+        }
+
+        $rombel_id = '';
+        if ($forced_rombel_id !== null && is_numeric($forced_rombel_id)) {
+            $rombel_id = (int) $forced_rombel_id;
+        } else {
+            $raw_rombel = $this->input->get('rombel_id', TRUE);
+            if ($raw_rombel !== NULL && $raw_rombel !== '' && is_numeric($raw_rombel)) {
+                $rombel_id = (int) $raw_rombel;
+            }
+        }
+
+        $bulan_map = $this->_get_nama_bulan_map();
+        if ($start_date !== '' && $end_date !== '') {
+            $periode_label = date('d/m/Y', strtotime($start_date)) . ' s.d. ' . date('d/m/Y', strtotime($end_date));
+        } elseif ($start_date !== '') {
+            $periode_label = 'Mulai ' . date('d/m/Y', strtotime($start_date));
+        } elseif ($end_date !== '') {
+            $periode_label = 'Sampai ' . date('d/m/Y', strtotime($end_date));
+        } elseif ($bulan !== '') {
+            $nama_bulan = isset($bulan_map[(int) $bulan]) ? $bulan_map[(int) $bulan] : $bulan;
+            $periode_label = ($tahun === 'semua')
+                ? 'Bulan ' . $nama_bulan . ' (Semua Tahun)'
+                : 'Bulan ' . $nama_bulan . ' ' . $tahun;
+        } elseif ($tahun === 'semua') {
+            $periode_label = ($semester === 'semua')
+                ? 'Semua Periode'
+                : 'Semua Tahun - Semester ' . ucfirst($semester);
+        } else {
+            $periode_label = ($semester === 'semua')
+                ? 'Tahun ' . $tahun . ' (Ganjil & Genap)'
+                : 'Semester ' . ucfirst($semester) . ' Tahun ' . $tahun;
+        }
+
+        $query_params = array(
+            'tahun' => $tahun,
+            'semester' => $semester,
+        );
+        if ($bulan !== '') {
+            $query_params['bulan'] = $bulan;
+        }
+        if ($start_date !== '') {
+            $query_params['start_date'] = $start_date;
+        }
+        if ($end_date !== '') {
+            $query_params['end_date'] = $end_date;
+        }
+        if ($rombel_id !== '' && $forced_rombel_id === null) {
+            $query_params['rombel_id'] = $rombel_id;
+        }
+
+        return array(
+            'tahun' => $tahun,
+            'semester' => $semester,
+            'bulan' => $bulan,
+            'start_date' => $start_date,
+            'end_date' => $end_date,
+            'rombel_id' => $rombel_id,
+            'periode_label' => $periode_label,
+            'filter_query' => http_build_query($query_params),
+        );
+    }
+
+    private function _encode_asset_base64($filename)
+    {
+        if (empty($filename)) {
+            return '';
+        }
+        $path = FCPATH . 'assets/' . ltrim($filename, '/');
+        if (!is_file($path)) {
+            return '';
+        }
+        $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION));
+        $mime = ($ext === 'jpg' || $ext === 'jpeg') ? 'image/jpeg' : (($ext === 'gif') ? 'image/gif' : 'image/png');
+        $raw = @file_get_contents($path);
+        if ($raw === false) {
+            return '';
+        }
+        return 'data:' . $mime . ';base64,' . base64_encode($raw);
+    }
+
+    private function _render_rekap_kesiangan_pdf($filters, $rombel_id_override = null)
+    {
+        $this->load->library('Dompdf_library');
+        $this->load->model('Sekolah_model');
+
+        $sekolah = $this->Sekolah_model->get_sekolah_data()->row();
+        if (!$sekolah) {
+            $sekolah = (object) $this->Sekolah_model->get_sekolah_data_default();
+        }
+
+        $tahun_ajaran_row = $this->db->get_where('tbl_tahunajaran', array('status' => 'aktif'))->row();
+        $target_rombel = ($rombel_id_override !== null) ? (int) $rombel_id_override : $filters['rombel_id'];
+        $mode = ($rombel_id_override !== null) ? 'kelas' : 'sekolah';
+
+        $rekap_per_kelas = $this->Pelanggaran_model->get_rekap_kesiangan_per_kelas(
+            $filters['tahun'],
+            $filters['semester'],
+            $filters['bulan'],
+            $filters['start_date'],
+            $filters['end_date'],
+            $target_rombel
+        )->result();
+
+        $ringkasan_global = $this->Pelanggaran_model->get_ringkasan_kesiangan_global(
+            $filters['tahun'],
+            $filters['semester'],
+            $filters['bulan'],
+            $filters['start_date'],
+            $filters['end_date'],
+            $target_rombel
+        );
+
+        $siswa_limit = ($mode === 'kelas' || !empty($target_rombel)) ? null : 50;
+        $rekap_per_siswa = $this->Pelanggaran_model->get_rekap_kesiangan_per_siswa(
+            $filters['tahun'],
+            $filters['semester'],
+            $filters['bulan'],
+            $filters['start_date'],
+            $filters['end_date'],
+            $target_rombel,
+            $siswa_limit
+        )->result();
+
+        $rombel_info = null;
+        $kesiangan_per_minggu = array();
+        $detail_kejadian = array();
+        $include_detail = ($mode === 'kelas') || ($this->input->get('detail', TRUE) === '1');
+
+        if ($mode === 'kelas') {
+            $rombel_info = $this->db->select('r.rombel_id, r.rombel_nama, g.guru_namalengkap as nama_walikelas, g.guru_nip as nip_walikelas')
+                ->from('tbl_rombel r')
+                ->join('tbl_guru g', 'g.guru_id = r.walikelas_id', 'left')
+                ->where('r.rombel_id', (int) $rombel_id_override)
+                ->get()
+                ->row();
+
+            $kesiangan_per_minggu = $this->Pelanggaran_model->get_kesiangan_per_minggu(
+                (int) $rombel_id_override,
+                $filters['tahun'],
+                $filters['semester'],
+                $filters['bulan'],
+                $filters['start_date'],
+                $filters['end_date']
+            )->result();
+
+            $detail_kejadian = $this->Pelanggaran_model->get_detail_kesiangan_per_kelas(
+                (int) $rombel_id_override,
+                $filters['tahun'],
+                $filters['semester'],
+                $filters['bulan'],
+                $filters['start_date'],
+                $filters['end_date']
+            )->result();
+        } elseif ($include_detail) {
+            $detail_kejadian = $this->Pelanggaran_model->get_detail_kesiangan_filtered(
+                $filters['tahun'],
+                $filters['semester'],
+                $filters['bulan'],
+                $filters['start_date'],
+                $filters['end_date'],
+                $target_rombel,
+                300
+            )->result();
+        }
+
+        $kop_img_data = !empty($sekolah->kop_surat) ? $this->_encode_asset_base64($sekolah->kop_surat) : '';
+        $logo_kiri_data = $this->_encode_asset_base64(!empty($sekolah->logo) ? $sekolah->logo : 'logo_jabar.png');
+        if ($logo_kiri_data === '') {
+            $logo_kiri_data = $this->_encode_asset_base64('logo_jabar.png');
+        }
+        $logo_kanan_data = $this->_encode_asset_base64(!empty($sekolah->dinas) ? $sekolah->dinas : 'logo_patas.png');
+        if ($logo_kanan_data === '') {
+            $logo_kanan_data = $this->_encode_asset_base64('logo_patas.png');
+        }
+
+        $bulan_map = $this->_get_nama_bulan_map();
+        $tgl_cetak = date('j') . ' ' . $bulan_map[(int) date('n')] . ' ' . date('Y');
+        $pencetak = $this->session->userdata('nama_lengkap') ?: ($this->session->userdata('username') ?: 'Petugas Kesiswaan / Piket');
+
+        $pdf_data = array(
+            'mode' => $mode,
+            'sekolah' => $sekolah,
+            'tahun_ajaran' => $tahun_ajaran_row ? $tahun_ajaran_row->tahun_ajaran : '-',
+            'periode_label' => $filters['periode_label'],
+            'tahun' => $filters['tahun'],
+            'semester' => $filters['semester'],
+            'bulan' => $filters['bulan'],
+            'start_date' => $filters['start_date'],
+            'end_date' => $filters['end_date'],
+            'target_rombel' => $target_rombel,
+            'rombel_info' => $rombel_info,
+            'rekap_per_kelas' => $rekap_per_kelas,
+            'ringkasan_global' => $ringkasan_global,
+            'rekap_per_siswa' => $rekap_per_siswa,
+            'kesiangan_per_minggu' => $kesiangan_per_minggu,
+            'detail_kejadian' => $detail_kejadian,
+            'include_detail' => $include_detail,
+            'kop_img_data' => $kop_img_data,
+            'logo_kiri_data' => $logo_kiri_data,
+            'logo_kanan_data' => $logo_kanan_data,
+            'tgl_cetak' => $tgl_cetak,
+            'waktu_cetak' => date('d/m/Y H:i') . ' WIB',
+            'pencetak' => $pencetak,
+        );
+
+        $html = $this->load->view('pdf_rekap_kesiangan', $pdf_data, true);
+
+        $dompdf = $this->dompdf_library->load();
+        $dompdf->set_option('isHtml5ParserEnabled', true);
+        $dompdf->set_option('defaultFont', 'DejaVu Sans');
+        $dompdf->loadHtml($html, 'UTF-8');
+        $orient = ($this->input->get('orient', TRUE) === 'landscape') ? 'landscape' : 'portrait';
+        $dompdf->setPaper('A4', $orient);
+        $dompdf->render();
+
+        $scope_slug = ($mode === 'kelas' && $rombel_info)
+            ? preg_replace('/[^A-Za-z0-9_\-]+/', '_', $rombel_info->rombel_nama)
+            : (!empty($target_rombel) && !empty($rekap_per_kelas)
+                ? preg_replace('/[^A-Za-z0-9_\-]+/', '_', $rekap_per_kelas[0]->rombel_nama)
+                : 'Semua_Kelas');
+        $filename = 'Rekap_Kesiangan_' . trim($scope_slug, '_') . '_' . date('Ymd_Hi') . '.pdf';
+        $download = ($this->input->get('download', TRUE) === '1');
+
+        while (ob_get_level() > 0) {
+            @ob_end_clean();
+        }
+        $dompdf->stream($filename, array('Attachment' => $download));
+    }
+
+    private function _safe_excel_text($val)
+    {
+        $str = (string) $val;
+        if ($str !== '' && in_array($str[0], array('=', '+', '-', '@'), true) && !is_numeric($str)) {
+            return "'" . $str;
+        }
+        return $str;
+    }
+
+    private function _export_kesiangan_excel($filters, $rombel_id_override = null)
+    {
+        require_once APPPATH . 'third_party/SimpleXLSXGen.php';
+
+        $target_rombel = ($rombel_id_override !== null) ? (int) $rombel_id_override : $filters['rombel_id'];
+        $rekap_per_kelas = $this->Pelanggaran_model->get_rekap_kesiangan_per_kelas(
+            $filters['tahun'],
+            $filters['semester'],
+            $filters['bulan'],
+            $filters['start_date'],
+            $filters['end_date'],
+            $target_rombel
+        )->result();
+
+        $rekap_per_siswa = $this->Pelanggaran_model->get_rekap_kesiangan_per_siswa(
+            $filters['tahun'],
+            $filters['semester'],
+            $filters['bulan'],
+            $filters['start_date'],
+            $filters['end_date'],
+            $target_rombel,
+            null
+        )->result();
+
+        $detail_kejadian = $this->Pelanggaran_model->get_detail_kesiangan_filtered(
+            $filters['tahun'],
+            $filters['semester'],
+            $filters['bulan'],
+            $filters['start_date'],
+            $filters['end_date'],
+            $target_rombel,
+            2000
+        )->result();
+
+        $sheet_kelas = array(
+            array('<b>REKAPITULASI KETERLAMBATAN SISWA PER KELAS</b>'),
+            array('Periode', $filters['periode_label']),
+            array('Tanggal Export', date('d/m/Y H:i') . ' WIB'),
+            array(),
+            array('<b>No</b>', '<b>Kelas</b>', '<b>Wali Kelas</b>', '<b>Siswa Aktif</b>', '<b>Siswa Terlambat</b>', '<b>< 10 Menit</b>', '<b>> 10 Menit</b>', '<b>Total Kesiangan</b>', '<b>Total Poin</b>'),
+        );
+
+        $no = 1;
+        $tot_kejadian = 0;
+        $tot_siswa = 0;
+        $tot_k10 = 0;
+        $tot_l10 = 0;
+        $tot_poin = 0;
+        foreach ($rekap_per_kelas as $row) {
+            $sheet_kelas[] = array(
+                $no++,
+                $this->_safe_excel_text($row->rombel_nama),
+                $this->_safe_excel_text($row->nama_walikelas),
+                (int) $row->total_siswa_kelas,
+                (int) $row->jumlah_siswa,
+                (int) $row->jml_kurang_10,
+                (int) $row->jml_lebih_10,
+                (int) $row->jumlah_kesiangan,
+                (int) $row->total_poin,
+            );
+            $tot_kejadian += (int) $row->jumlah_kesiangan;
+            $tot_siswa += (int) $row->jumlah_siswa;
+            $tot_k10 += (int) $row->jml_kurang_10;
+            $tot_l10 += (int) $row->jml_lebih_10;
+            $tot_poin += (int) $row->total_poin;
+        }
+        $sheet_kelas[] = array('<b>TOTAL</b>', '', '', '', $tot_siswa, $tot_k10, $tot_l10, $tot_kejadian, $tot_poin);
+
+        $sheet_siswa = array(
+            array('<b>REKAPITULASI KETERLAMBATAN PER SISWA</b>'),
+            array('Periode', $filters['periode_label']),
+            array(),
+            array('<b>No</b>', '<b>NIM</b>', '<b>Nama Siswa</b>', '<b>Kelas</b>', '<b>< 10 Menit</b>', '<b>> 10 Menit</b>', '<b>Total Kesiangan</b>', '<b>Total Poin</b>', '<b>Terakhir Terlambat</b>'),
+        );
+        $no = 1;
+        foreach ($rekap_per_siswa as $srow) {
+            $sheet_siswa[] = array(
+                $no++,
+                $this->_safe_excel_text($srow->nim),
+                $this->_safe_excel_text($srow->nama),
+                $this->_safe_excel_text($srow->rombel_nama),
+                (int) $srow->jml_kurang_10,
+                (int) $srow->jml_lebih_10,
+                (int) $srow->jumlah_kesiangan,
+                (int) $srow->total_poin,
+                $srow->terakhir_terlambat,
+            );
+        }
+
+        $sheet_detail = array(
+            array('<b>DETAIL KEJADIAN KETERLAMBATAN (MAKS 2000 BARIS TERBARU)</b>'),
+            array('Periode', $filters['periode_label']),
+            array(),
+            array('<b>No</b>', '<b>Tanggal</b>', '<b>NIM</b>', '<b>Nama Siswa</b>', '<b>Kelas</b>', '<b>Jenis Keterlambatan</b>', '<b>Poin</b>', '<b>Pencatat</b>', '<b>Keterangan</b>'),
+        );
+        $no = 1;
+        foreach ($detail_kejadian as $drow) {
+            $sheet_detail[] = array(
+                $no++,
+                $drow->pelanggaran_tgl,
+                $this->_safe_excel_text($drow->nim),
+                $this->_safe_excel_text($drow->nama),
+                $this->_safe_excel_text($drow->rombel_nama),
+                $this->_safe_excel_text($drow->pelanggaran_nama),
+                (int) $drow->pelanggaran_point,
+                $this->_safe_excel_text($drow->nama_pencatat),
+                $this->_safe_excel_text($drow->keterangan),
+            );
+        }
+
+        $xlsx = \Shuchkin\SimpleXLSXGen::fromArray($sheet_kelas, 'Rekap Per Kelas');
+        $xlsx->addSheet($sheet_siswa, 'Rekap Per Siswa');
+        $xlsx->addSheet($sheet_detail, 'Detail Kejadian');
+
+        $filename = 'Rekap_Kesiangan_' . date('Ymd_Hi') . '.xlsx';
+        $xlsx->downloadAs($filename);
     }
 
     // =====================================================

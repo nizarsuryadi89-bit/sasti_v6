@@ -72,9 +72,11 @@ class Pengaturan extends CI_Controller {
 
         // 3. Data Menu & Submenu Navigasi
         $this->_ensure_menu_user_access_columns();
-        if (is_file(APPPATH . 'libraries/Sarpras_access.php')) {
+        if (is_file(APPPATH . 'libraries/Sarpras_access.php') && is_file(APPPATH . 'config/sarpras.php')) {
             $this->load->library('Sarpras_access');
-            $this->sarpras_access->ensure_menu_registered();
+            if (method_exists($this->sarpras_access, 'ensure_menu_registered')) {
+                $this->sarpras_access->ensure_menu_registered();
+            }
         }
         $this->db->order_by('urutan', 'ASC');
         $data['menus'] = $this->db->get('tbl_menu')->result();

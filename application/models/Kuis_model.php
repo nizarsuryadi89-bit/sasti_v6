@@ -563,7 +563,23 @@ class Kuis_model extends CI_Model {
     }
 
     public function get_kuis_by_jadwal($jadwal_id) {
-        $this->db->select('tbl_kuis.*, (SELECT COUNT(DISTINCT h.siswa_nim) FROM tbl_kuis_hasil h WHERE h.kuis_id = tbl_kuis.id) AS total_peserta', false);
+        $extra_selects = '';
+        if ($this->db->table_exists('tbl_kuis_hasil_arsip')) {
+            $extra_selects .= ', (SELECT COUNT(*) FROM tbl_kuis_hasil_arsip a WHERE a.kuis_id = tbl_kuis.id) AS total_arsip';
+        } else {
+            $extra_selects .= ', 0 AS total_arsip';
+        }
+        if ($this->db->table_exists('tbl_kuis_remedial')) {
+            $extra_selects .= ', (SELECT COUNT(*) FROM tbl_kuis_remedial r WHERE r.kuis_id = tbl_kuis.id) AS total_remedial';
+        } else {
+            $extra_selects .= ', 0 AS total_remedial';
+        }
+        if ($this->db->table_exists('tbl_kuis_peserta_umum')) {
+            $extra_selects .= ', (SELECT COUNT(*) FROM tbl_kuis_peserta_umum u WHERE u.kuis_id = tbl_kuis.id) AS total_peserta_umum';
+        } else {
+            $extra_selects .= ', 0 AS total_peserta_umum';
+        }
+        $this->db->select('tbl_kuis.*, (SELECT COUNT(DISTINCT h.siswa_nim) FROM tbl_kuis_hasil h WHERE h.kuis_id = tbl_kuis.id) AS total_peserta' . $extra_selects, false);
         if (is_array($jadwal_id)) {
             $this->db->where_in('jadwal_id', $jadwal_id);
         } else {
@@ -595,13 +611,34 @@ class Kuis_model extends CI_Model {
         return $this->db->update('tbl_kuis', $data);
     }
 
+    /**
+     * Cek apakah kuis sudah memiliki data pengerjaan atau hasil siswa.
+     *
+     * @param int $id
+     * @return bool
+     */
+    public function has_student_data($id) {
+        $id = (int) $id;
+        if ($id <= 0) return false;
+
+        if ($this->db->where('kuis_id', $id)->count_all_results('tbl_kuis_hasil') > 0) {
+            return true;
+        }
+        foreach (['tbl_kuis_hasil_arsip', 'tbl_kuis_remedial', 'tbl_kuis_peserta_umum', 'tbl_kuis_peserta'] as $table) {
+            if ($this->db->table_exists($table) && $this->db->where('kuis_id', $id)->count_all_results($table) > 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public function delete_kuis($id) {
         $id = (int) $id;
         $kuis = $this->db->get_where('tbl_kuis', ['id' => $id])->row();
         if (!$kuis) return false;
 
         // Never remove quiz metadata or its question bank after a student has started it.
-        if ($this->db->where('kuis_id', $id)->count_all_results('tbl_kuis_hasil') > 0) {
+        if ($this->has_student_data($id)) {
             return false;
         }
 
@@ -896,6 +933,16 @@ class Kuis_model extends CI_Model {
         $this->db->select('k.*, g.guru_namalengkap as pembuat');
         $this->db->select('(SELECT COUNT(id) FROM tbl_kuis_soal WHERE kuis_id = k.id) as total_soal');
         $this->db->select('(SELECT COUNT(DISTINCT siswa_nim) FROM tbl_kuis_hasil WHERE kuis_id = k.id) as total_peserta');
+        if ($this->db->table_exists('tbl_kuis_hasil_arsip')) {
+            $this->db->select('(SELECT COUNT(*) FROM tbl_kuis_hasil_arsip WHERE kuis_id = k.id) as total_arsip', false);
+        } else {
+            $this->db->select('0 as total_arsip', false);
+        }
+        if ($this->db->table_exists('tbl_kuis_remedial')) {
+            $this->db->select('(SELECT COUNT(*) FROM tbl_kuis_remedial WHERE kuis_id = k.id) as total_remedial', false);
+        } else {
+            $this->db->select('0 as total_remedial', false);
+        }
         $this->db->from('tbl_kuis k');
         $this->db->join('tbl_guru g', 'k.guru_id = g.guru_id', 'left');
         $this->db->where('k.is_koku', 1);

@@ -12,6 +12,15 @@ File ini memakai pola SQL manual yang sudah digunakan proyek. Konfigurasi
 otomatis oleh library migration CodeIgniter, model, controller, atau browser.
 Belum diterapkan pada database SASTI yang dikonfigurasi aplikasi.
 
+## Skema remedial kuis
+
+`sql/202612100001_kuis_hasil_arsip.sql` membuat tabel arsip yang mengikuti
+struktur `tbl_kuis_hasil`. `sql/202612100002_kuis_remedial.sql` membuat tabel
+whitelist batas waktu remedial. Periksa tabel yang sudah ada dan jalankan hanya
+file untuk tabel yang masih belum tersedia; file tidak dirancang untuk dijalankan
+ulang. Buat backup database terlebih dahulu. Migration ini manual dan tidak
+dijalankan otomatis oleh aplikasi.
+
 ## Struktur
 
 | Tabel | Relasi utama |

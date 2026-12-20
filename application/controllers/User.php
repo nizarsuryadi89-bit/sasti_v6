@@ -88,25 +88,108 @@ class User extends CI_Controller
         $this->load->view('footer');
     }
 
+    private function _guru_role_catalog()
+    {
+        return [
+            'administrator' => ['label' => 'Administrator', 'class' => 'danger', 'desc' => 'Akses penuh seluruh sistem & manajemen user'],
+            'admin' => ['label' => 'Admin Reguler', 'class' => 'warning', 'desc' => 'Administrasi operasional sekolah'],
+            'guru_umum' => ['label' => 'Guru Umum', 'class' => 'primary', 'desc' => 'Akses mengajar, nilai, kuis & presensi'],
+            'walikelas' => ['label' => 'Wali Kelas', 'class' => 'success', 'desc' => 'Monitoring & pembinaan siswa per rombel'],
+            'kepsek' => ['label' => 'Kepala Sekolah', 'class' => 'dark', 'desc' => 'Ringkasan eksekutif & supervisi sekolah'],
+            'wakasek' => ['label' => 'Wakasek', 'class' => 'secondary', 'desc' => 'Koordinasi manajemen bidang wakil kepsek'],
+            'wakasek_kesiswaan' => ['label' => 'Wakasek Kesiswaan', 'class' => 'secondary', 'desc' => 'Disiplin, pelanggaran, izin & kesiswaan'],
+            'bk' => ['label' => 'Guru BP/BK', 'class' => 'info', 'desc' => 'Bimbingan konseling & penanganan siswa'],
+            'pembina' => ['label' => 'Pembina', 'class' => 'info', 'desc' => 'Pembina ekstrakurikuler & kegiatan siswa'],
+            'pelatih' => ['label' => 'Pelatih', 'class' => 'secondary', 'desc' => 'Pelatih kegiatan ekstrakurikuler'],
+            'perpustakaan' => ['label' => 'Perpustakaan', 'class' => 'primary', 'desc' => 'Pengelola layanan perpustakaan'],
+            'master' => ['label' => 'Master Data', 'class' => 'dark', 'desc' => 'Pengelolaan master data sekolah'],
+            'operator' => ['label' => 'Operator', 'class' => 'warning', 'desc' => 'Operator administrasi & dapodik'],
+            'kantin' => ['label' => 'Kantin', 'class' => 'secondary', 'desc' => 'Pengelola transaksi kantin'],
+            'admin_sarpras' => ['label' => 'Admin Sarpras', 'class' => 'primary', 'desc' => 'Kelola penuh master, aset & mutasi sarpras'],
+            'petugas_sarpras' => ['label' => 'Petugas Sarpras', 'class' => 'info', 'desc' => 'Input aset baru & update kondisi barang'],
+            'viewer_sarpras' => ['label' => 'Viewer Sarpras', 'class' => 'secondary', 'desc' => 'Akses lihat data & laporan sarpras'],
+        ];
+    }
+
+    private function _normalize_guru_roles($roles_raw)
+    {
+        $clean = [];
+        foreach ((array) $roles_raw as $r) {
+            if (!is_string($r)) {
+                continue;
+            }
+            $r = trim($r);
+            if ($r === '') {
+                continue;
+            }
+            if ($r === 'guru') {
+                $r = 'guru_umum';
+            }
+            if (!in_array($r, $clean, true)) {
+                $clean[] = $r;
+            }
+        }
+        if (empty($clean)) {
+            $clean = ['guru_umum'];
+        }
+        if (in_array('guru_umum', $clean, true)) {
+            $clean = array_values(array_diff($clean, ['guru_umum']));
+            array_unshift($clean, 'guru_umum');
+        }
+        return $clean;
+    }
+
+    private function _respond_guru_update($is_ajax, $success, $message, $http_status = 200, $extra = [])
+    {
+        if ($is_ajax) {
+            $payload = array_merge(['success' => (bool) $success, 'message' => $message], $extra);
+            $this->output
+                ->set_status_header($http_status)
+                ->set_content_type('application/json')
+                ->set_output(json_encode($payload));
+            return;
+        }
+        $this->session->set_flashdata($success ? 'success' : 'error', $message);
+        redirect('user/guru');
+    }
+
     public function guru()
     {
         if (!$this->session->userdata('user_id')) {
             redirect('auth');
+            return;
+        }
+
+        $sess_level = (string) $this->session->userdata('level');
+        $sess_roles = (array) $this->session->userdata('roles');
+        if (!in_array($sess_level, ['administrator', 'admin', 'kepsek'], true) && !in_array('administrator', $sess_roles, true)) {
+            $this->session->set_flashdata('error', 'Anda tidak memiliki izin mengakses halaman manajemen akun guru.');
+            redirect('home');
+            return;
         }
 
         $this->load->model('Guru_model');
         $users = $this->User_model->get_all_users_guru();
+        $usernames = array_column($users, 'username');
+        $roles_map = $this->User_model->get_roles_map_for_usernames($usernames);
+
         foreach ($users as &$user) {
-            $user->roles = $this->User_model->get_user_roles($user->username);
-            if (empty($user->roles)) {
-                $user->roles = [$user->level == 'guru' ? 'guru_umum' : $user->level];
+            $u_roles = isset($roles_map[$user->username]) ? $roles_map[$user->username] : [];
+            if (empty($u_roles)) {
+                $fallback = ($user->level === 'administrator') ? 'administrator' : 'guru_umum';
+                $u_roles = [$fallback];
             }
+            $user->roles = $this->_normalize_guru_roles($u_roles);
         }
+        unset($user);
+
         $data['users'] = $users;
         $data['guru'] = $this->Guru_model->get_all_guru()->result();
         $data['top_guru'] = $this->User_model->get_top_active_guru(5);
         $data['hak_akses_list'] = $this->db->order_by('hak_id', 'ASC')->get('tbl_hakakases')->result();
-        
+        $data['role_catalog'] = $this->_guru_role_catalog();
+        $data['current_username'] = (string) $this->session->userdata('username');
+
         $has_sarpras = is_file(APPPATH . 'libraries/Sarpras_access.php') && is_file(APPPATH . 'config/sarpras.php');
         if ($has_sarpras) {
             $this->load->library('Sarpras_access');
@@ -118,57 +201,86 @@ class User extends CI_Controller
             $data['sarpras_form_token'] = '';
         }
 
-        $this->load->view('head');
+        $this->load->view('head', $data);
         $this->load->view('list_pengguna_guru', $data);
-        $this->load->view('footer');
+        $this->load->view('footer', $data);
     }
 
-    // Update akun guru (level, aktif/non-aktif, reset password opsional)
+    // Update akun guru (peran, level, aktif/non-aktif, reset password opsional) - mendukung AJAX & form POST biasa
     public function update_guru()
     {
+        $is_ajax = $this->input->is_ajax_request();
         $has_sarpras = is_file(APPPATH . 'libraries/Sarpras_access.php') && is_file(APPPATH . 'config/sarpras.php');
+
         if ($has_sarpras) {
             $this->load->library('Sarpras_access');
             if (!$this->sarpras_access->require_role_form()) {
                 return;
             }
-            $username = $this->input->post('username');
             try {
                 $roles_post = $this->sarpras_access->validate_roles($this->input->post('roles'));
             } catch (InvalidArgumentException $exception) {
-                show_error($exception->getMessage(), 400);
+                $this->_respond_guru_update($is_ajax, false, $exception->getMessage(), 400);
                 return;
             } catch (RuntimeException $exception) {
-                show_error($exception->getMessage(), 503);
+                $this->_respond_guru_update($is_ajax, false, $exception->getMessage(), 503);
                 return;
             }
         } else {
-            $username = $this->input->post('username');
+            if ($this->session->userdata('level') !== 'administrator') {
+                $this->_respond_guru_update($is_ajax, false, 'Anda tidak memiliki izin mengubah akses guru.', 403);
+                return;
+            }
             $roles_post = (array) $this->input->post('roles');
         }
-        
-        // Determine the highest level for backward compatibility
-        if (in_array('administrator', $roles_post)) {
+
+        $username = trim((string) $this->input->post('username'));
+        if ($username === '' || strlen($username) > 50) {
+            $this->_respond_guru_update($is_ajax, false, 'Username tidak valid.', 400);
+            return;
+        }
+
+        $roles_post = $this->_normalize_guru_roles($roles_post);
+
+        $aktif_raw = $this->input->post('aktif');
+        $aktif = ($aktif_raw === '1' || $aktif_raw === 1 || $aktif_raw === 'on' || $aktif_raw === true || $aktif_raw === 'true') ? '1' : '0';
+        $reset_pw = (string) $this->input->post('reset_password');
+
+        // Lindungi administrator agar tidak mengunci akses dirinya sendiri secara tidak sengaja
+        $current_username = (string) $this->session->userdata('username');
+        if ($username === $current_username) {
+            if ($aktif !== '1') {
+                $this->_respond_guru_update($is_ajax, false, 'Anda tidak dapat menonaktifkan akun Anda sendiri yang sedang digunakan.', 400);
+                return;
+            }
+            if ($this->session->userdata('level') === 'administrator' && !in_array('administrator', $roles_post, true)) {
+                $this->_respond_guru_update($is_ajax, false, 'Anda tidak dapat mencabut peran Administrator dari akun Anda sendiri.', 400);
+                return;
+            }
+        }
+
+        if ($reset_pw !== '' && strlen($reset_pw) < 6) {
+            $this->_respond_guru_update($is_ajax, false, 'Password baru minimal terdiri dari 6 karakter.', 400);
+            return;
+        }
+
+        if (in_array('administrator', $roles_post, true)) {
             $level = 'administrator';
+        } elseif (in_array('operator', $roles_post, true) && !in_array('guru_umum', $roles_post, true)) {
+            $level = 'operator';
         } else {
             $level = 'guru';
         }
 
-        $aktif = $this->input->post('aktif') ? '1' : '0';
-        $reset_pw = $this->input->post('reset_password');
-
-        if (!is_string($username) || trim($username) === '' || strlen($username) > 50) {
-            show_error('Username tidak valid.', 400);
-            return;
-        }
-
         $data = ['level' => $level, 'aktif' => $aktif];
-        if (!empty($reset_pw)) {
+        $password_changed = false;
+        if ($reset_pw !== '') {
             $data['password'] = password_hash($reset_pw, PASSWORD_DEFAULT);
+            $password_changed = true;
         }
 
         if (!$this->db->trans_start()) {
-            show_error('Transaksi akun belum tersedia.', 503);
+            $this->_respond_guru_update($is_ajax, false, 'Transaksi akun belum tersedia.', 503);
             return;
         }
 
@@ -177,7 +289,7 @@ class User extends CI_Controller
                 $target = $this->User_model->lock_user_by_username($username);
             } catch (Exception $exception) {
                 $this->db->trans_rollback();
-                show_error('Akun belum dapat diperbarui.', 503);
+                $this->_respond_guru_update($is_ajax, false, 'Akun belum dapat diperbarui. Silakan coba lagi.', 503);
                 return;
             }
         } else {
@@ -186,47 +298,91 @@ class User extends CI_Controller
 
         if (!$target) {
             $this->db->trans_rollback();
-            show_error('Akun tidak ditemukan.', 404);
+            $this->_respond_guru_update($is_ajax, false, 'Akun guru tidak ditemukan.', 404);
             return;
         }
-        // Pastikan jika ada guru_umum, posisikan di indeks paling awal
-        if (in_array('guru_umum', $roles_post) || in_array('guru', $roles_post)) {
-            $roles_post = array_diff($roles_post, ['guru_umum', 'guru']);
-            array_unshift($roles_post, 'guru_umum');
-            $roles_post = array_values(array_unique($roles_post));
-        }
+
         $before_roles = $this->User_model->get_user_roles($username);
         $this->User_model->update_user_guru($username, $data);
-        $this->User_model->update_user_roles($username, $roles_post);
-        $this->_log_sarpras_roles($username, $before_roles, $roles_post);
+        $this->User_model->update_user_roles($username, $roles_post, false);
         $saved = $this->db->trans_complete();
 
-        if ($saved) {
-            $this->session->set_flashdata('success', 'Akun guru dan peran berhasil diperbarui');
-        } else {
-            $this->session->set_flashdata('error', 'Gagal memperbarui akun guru');
+        if (!$saved) {
+            $this->_respond_guru_update($is_ajax, false, 'Gagal menyimpan perubahan akun guru ke database.', 500);
+            return;
         }
-        redirect('user/guru');
+
+        // Audit log dijalankan di luar transaksi utama agar tidak menggagalkan penyimpanan role
+        try {
+            $this->_log_sarpras_roles($username, $before_roles, $roles_post);
+        } catch (Throwable $e) {
+            log_message('error', 'Failed to log sarpras roles for ' . $username . ': ' . $e->getMessage());
+        }
+
+        // Sinkronkan session jika admin mengubah peran akunnya sendiri
+        if ($username === $current_username) {
+            $this->session->set_userdata('level', $level);
+            $this->session->set_userdata('roles', $roles_post);
+        }
+
+        $catalog = $this->_guru_role_catalog();
+        $role_items = [];
+        foreach ($roles_post as $r) {
+            $meta = isset($catalog[$r]) ? $catalog[$r] : ['label' => ucwords(str_replace('_', ' ', $r)), 'class' => 'secondary'];
+            $role_items[] = [
+                'key' => $r,
+                'label' => $meta['label'],
+                'class' => $meta['class'],
+            ];
+        }
+
+        $msg = 'Akses & pengaturan akun guru berhasil diperbarui' . ($password_changed ? ' (termasuk password baru).' : '.');
+        $this->_respond_guru_update($is_ajax, true, $msg, 200, [
+            'user' => [
+                'username' => $username,
+                'level' => $level,
+                'aktif' => (int) $aktif,
+                'roles' => $roles_post,
+                'role_items' => $role_items,
+                'password_changed' => $password_changed,
+            ],
+        ]);
     }
 
     public function toggle_aktif_guru_ajax()
     {
+        $this->output->set_content_type('application/json');
+
         if ($this->session->userdata('level') !== 'administrator') {
-            echo json_encode(['success' => false, 'message' => 'Unauthorized']);
+            $this->output->set_status_header(403)->set_output(json_encode(['success' => false, 'message' => 'Unauthorized']));
             return;
         }
 
-        $username = $this->input->post('username');
+        $username = trim((string) $this->input->post('username'));
         $status = $this->input->post('status');
-        
-        $this->load->model('User_model');
-        $aktif = ($status == 1 || $status == '1') ? '1' : '0';
-        
+
+        if ($username === '') {
+            $this->output->set_status_header(400)->set_output(json_encode(['success' => false, 'message' => 'Username tidak valid.']));
+            return;
+        }
+
+        $aktif = ($status == 1 || $status === '1') ? '1' : '0';
+        if ($username === (string) $this->session->userdata('username') && $aktif !== '1') {
+            $this->output->set_status_header(400)->set_output(json_encode(['success' => false, 'message' => 'Anda tidak dapat menonaktifkan akun Anda sendiri.']));
+            return;
+        }
+
+        $target = $this->User_model->get_user_by_username($username);
+        if (!$target) {
+            $this->output->set_status_header(404)->set_output(json_encode(['success' => false, 'message' => 'Akun guru tidak ditemukan.']));
+            return;
+        }
+
         if ($this->User_model->update_user_guru($username, ['aktif' => $aktif])) {
             $msg = ($aktif == '1') ? 'Akun berhasil diaktifkan.' : 'Akun berhasil dinonaktifkan.';
-            echo json_encode(['success' => true, 'message' => $msg]);
+            $this->output->set_output(json_encode(['success' => true, 'message' => $msg, 'aktif' => (int) $aktif]));
         } else {
-            echo json_encode(['success' => false, 'message' => 'Gagal mengubah status di database.']);
+            $this->output->set_status_header(500)->set_output(json_encode(['success' => false, 'message' => 'Gagal mengubah status di database.']));
         }
     }
 
@@ -270,21 +426,22 @@ class User extends CI_Controller
             $roles_post = (array) $this->input->post('roles');
         }
 
-        // Pastikan peran guru_umum selalu berada di urutan pertama untuk guru baru
-        if (in_array('guru_umum', $roles_post) || in_array('guru', $roles_post)) {
-            $roles_post = array_diff($roles_post, ['guru_umum', 'guru']);
-            array_unshift($roles_post, 'guru_umum');
-            $roles_post = array_values(array_unique($roles_post));
-        }
+        $roles_post = $this->_normalize_guru_roles($roles_post);
 
-        $nip = trim($this->input->post('nip'));
-        $nama = trim($this->input->post('nama'));
-        $mapel = trim($this->input->post('mapel'));
-        $password = trim($this->input->post('password'));
+        $nip = trim((string) $this->input->post('nip'));
+        $nama = trim((string) $this->input->post('nama'));
+        $mapel = trim((string) $this->input->post('mapel'));
+        $password = (string) $this->input->post('password');
 
         if (empty($nip) || empty($nama) || empty($password)) {
-            $this->session->set_flashdata('error', 'NIP, Nama, and Password wajib diisi');
+            $this->session->set_flashdata('error', 'NIP, Nama, dan Password wajib diisi');
             redirect('user/guru');
+            return;
+        }
+        if (strlen($password) < 6) {
+            $this->session->set_flashdata('error', 'Password minimal terdiri dari 6 karakter');
+            redirect('user/guru');
+            return;
         }
 
         // Cek apakah NIP sudah ada di tbl_guru
@@ -339,12 +496,16 @@ class User extends CI_Controller
             ]);
         }
 
-        $this->_log_sarpras_roles($nip, [], $roles_post);
         $saved = $this->db->trans_complete();
 
         if (!$saved) {
             $this->session->set_flashdata('error', 'Gagal menyimpan data guru');
         } else {
+            try {
+                $this->_log_sarpras_roles($nip, [], $roles_post);
+            } catch (Throwable $e) {
+                log_message('error', 'Failed to log sarpras roles on create for ' . $nip . ': ' . $e->getMessage());
+            }
             $this->session->set_flashdata('success', 'Data guru dan akun berhasil dibuat');
         }
 

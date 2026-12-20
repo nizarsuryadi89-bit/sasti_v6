@@ -206,7 +206,23 @@
                                             data-require-izin="<?= !isset($k->require_guru_izin) || (int) $k->require_guru_izin === 1 ? '1' : '0' ?>" title="Edit Pengaturan Kuis">
                                             <i class="bi bi-pencil-square"></i> Edit
                                         </button>
-                                        <a href="<?= base_url('kokurikuler/delete_quiz/' . $k->id) ?>" class="btn btn-sm btn-outline-danger rounded-pill fw-bold px-2 py-1 btn-action-quiz" style="font-size: 0.65rem;" onclick="return confirm('Hapus kuis ini secara permanen?')" title="Hapus Kuis">
+                                        <?php
+                                        $peserta_aktif_count = (int) ($k->total_peserta ?? 0);
+                                        $data_siswa_count = $peserta_aktif_count
+                                            + (int) ($k->total_arsip ?? 0)
+                                            + (int) ($k->total_remedial ?? 0);
+                                        $has_student_data = $data_siswa_count > 0;
+                                        $delete_title = $has_student_data
+                                            ? 'Tidak dapat dihapus: sudah ada data pengerjaan siswa'
+                                            : 'Hapus Kuis';
+                                        ?>
+                                        <a href="<?= base_url('kokurikuler/delete_quiz/' . $k->id) ?>"
+                                            class="btn btn-sm btn-outline-danger rounded-pill fw-bold px-2 py-1 btn-action-quiz js-delete-koku-quiz<?= $has_student_data ? ' opacity-75' : '' ?>"
+                                            style="font-size: 0.65rem;"
+                                            data-has-data="<?= $has_student_data ? '1' : '0' ?>"
+                                            data-peserta="<?= $peserta_aktif_count > 0 ? $peserta_aktif_count : $data_siswa_count ?>"
+                                            data-judul="<?= htmlspecialchars($k->judul, ENT_QUOTES) ?>"
+                                            title="<?= $delete_title ?>">
                                             <i class="bi bi-trash3"></i>
                                         </a>
                                     </div>
@@ -388,6 +404,50 @@
             for (let i = 0; i < rombelSelect.options.length; i++) {
                 rombelSelect.options[i].selected = false;
             }
+        });
+
+        document.querySelectorAll('.js-delete-koku-quiz').forEach(function (link) {
+            link.addEventListener('click', function (e) {
+                e.preventDefault();
+                const hasData = link.dataset.hasData === '1';
+                const peserta = parseInt(link.dataset.peserta || '0', 10);
+                const judul = link.dataset.judul || 'kuis ini';
+                const targetUrl = link.getAttribute('href');
+
+                if (hasData) {
+                    const msg = 'Kuis "' + judul + '" tidak dapat dihapus karena sudah terdapat isi data pengerjaan/hasil kuis siswa' + (peserta > 0 ? ' (' + peserta + ' data siswa).' : '.');
+                    if (typeof Swal !== 'undefined') {
+                        Swal.fire({
+                            icon: 'error',
+                            title: 'Kuis Tidak Dapat Dihapus',
+                            text: msg,
+                            confirmButtonColor: '#ef4444',
+                            confirmButtonText: 'OK'
+                        });
+                    } else {
+                        alert(msg);
+                    }
+                    return;
+                }
+
+                if (typeof Swal !== 'undefined') {
+                    Swal.fire({
+                        title: 'Hapus Kuis?',
+                        text: 'Hapus kuis "' + judul + '" secara permanen?',
+                        icon: 'warning',
+                        showCancelButton: true,
+                        confirmButtonColor: '#dc2626',
+                        confirmButtonText: 'Ya, Hapus',
+                        cancelButtonText: 'Batal'
+                    }).then(function (result) {
+                        if (result.isConfirmed) {
+                            window.location.href = targetUrl;
+                        }
+                    });
+                } else if (confirm('Hapus kuis ini secara permanen?')) {
+                    window.location.href = targetUrl;
+                }
+            });
         });
     });
 </script>

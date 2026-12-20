@@ -329,6 +329,14 @@ class Home extends CI_Controller
         }
         // -------------------------------------
 
+        // --- Berita Terbaru Website Resmi Sekolah ---
+        $data['berita_web_list'] = [];
+        if ($this->db->table_exists('tbl_web_berita')) {
+            $this->load->model('Web_model');
+            $data['berita_web_list'] = $this->Web_model->get_berita(6);
+        }
+        // -------------------------------------
+
 		$this->load->view('head', $data);
 		$this->load->view($view_name, $data);
 		$this->load->view('footer', $data);
@@ -470,6 +478,39 @@ class Home extends CI_Controller
                     $guru_foto = 'default.jpg';
                 }
                 $data['guru_foto_display'] = $guru_foto;
+
+                // Jenis kelamin & usia guru untuk avatar dinamis dashboard
+                $raw_jk = strtoupper(trim((string) ($guru->guru_jk ?? 'L')));
+                $data['guru_jk'] = ($raw_jk === 'P' || $raw_jk === 'PEREMPUAN' || $raw_jk === 'W') ? 'P' : 'L';
+                $guru_umur = null;
+                $tgl_lahir_guru = trim((string) ($guru->guru_tgl_lahir ?? ''));
+                if ($tgl_lahir_guru !== '' && $tgl_lahir_guru !== '0000-00-00' && $tgl_lahir_guru !== '1970-01-01') {
+                    $ts_lahir = strtotime($tgl_lahir_guru);
+                    if ($ts_lahir !== false) {
+                        $dob = new DateTime(date('Y-m-d', $ts_lahir));
+                        $guru_umur = (int) $dob->diff(new DateTime('today'))->y;
+                    }
+                }
+                if ($guru_umur === null) {
+                    $clean_nip = preg_replace('/[^0-9]/', '', (string) ($guru->guru_nip ?? ''));
+                    if (strlen($clean_nip) >= 8) {
+                        $yy = (int) substr($clean_nip, 0, 4);
+                        $mm = (int) substr($clean_nip, 4, 2);
+                        $dd = (int) substr($clean_nip, 6, 2);
+                        if ($yy >= 1945 && $yy <= (int) date('Y') - 18 && checkdate($mm, $dd, $yy)) {
+                            $dob = new DateTime(sprintf('%04d-%02d-%02d', $yy, $mm, $dd));
+                            $guru_umur = (int) $dob->diff(new DateTime('today'))->y;
+                        }
+                    }
+                }
+                $data['guru_umur'] = $guru_umur;
+                if ($guru_umur !== null && $guru_umur < 35) {
+                    $data['guru_age_group'] = 'young';
+                } elseif ($guru_umur !== null && $guru_umur >= 50) {
+                    $data['guru_age_group'] = 'senior';
+                } else {
+                    $data['guru_age_group'] = 'adult';
+                }
 
                 // Cek Is Walikelas (pindah dari View)
                 $this->db->where('walikelas_id', $guru->guru_id);
@@ -632,6 +673,9 @@ class Home extends CI_Controller
             } else {
                 $data['kokurikuler_tugas'] = [];
                 $data['guru_foto_display'] = 'default.jpg';
+                $data['guru_jk'] = 'L';
+                $data['guru_umur'] = null;
+                $data['guru_age_group'] = 'adult';
                 $data['is_walikelas'] = false;
                 $data['kehadiran_hari_ini'] = [];
                 $data['pending_kuis'] = [];
@@ -2302,5 +2346,106 @@ class Home extends CI_Controller
             'user_belum' => $user_belum,
             'user_jadwal_id' => $user_jadwal_id
         ]);
+    }
+
+    /**
+     * Ambil detail berita website resmi untuk dibaca langsung di dashboard (AJAX)
+     */
+    public function berita_detail_ajax($id = null)
+    {
+        $this->output->set_content_type('application/json');
+
+        if (!$this->session->userdata('user_id')) {
+            $this->output->set_status_header(401)->set_output(json_encode([
+                'success' => false,
+                'message' => 'Sesi login berakhir. Silakan login kembali.'
+            ]));
+            return;
+        }
+
+        if (empty($id) || !is_numeric($id)) {
+            $this->output->set_status_header(400)->set_output(json_encode([
+                'success' => false,
+                'message' => 'ID berita tidak valid.'
+            ]));
+            return;
+        }
+
+        if (!$this->db->table_exists('tbl_web_berita')) {
+            $this->output->set_status_header(404)->set_output(json_encode([
+                'success' => false,
+                'message' => 'Data berita belum tersedia.'
+            ]));
+            return;
+        }
+
+        $this->load->model('Web_model');
+        $berita = $this->Web_model->get_berita_by_id((int) $id);
+        if (!$berita || ($berita->status ?? '') !== 'publish') {
+            $this->output->set_status_header(404)->set_output(json_encode([
+                'success' => false,
+                'message' => 'Berita tidak ditemukan.'
+            ]));
+            return;
+        }
+
+        $this->Web_model->increment_berita_views($berita->id);
+
+        $gambar_url = '';
+        $gambar_fallback = '';
+        if (!empty($berita->gambar)) {
+            $g = ltrim((string) $berita->gambar, '/');
+            if (preg_match('#^https?://#i', $g)) {
+                $gambar_url = $g;
+            } elseif (is_file(FCPATH . $g)) {
+                $gambar_url = base_url($g);
+            } else {
+                $gambar_url = 'https://siaga.sman4-tsm.sch.id/' . $g;
+                $gambar_fallback = base_url($g);
+            }
+        }
+
+        $rendered = (string) ($berita->isi ?? '');
+        $rendered = preg_replace('#<script\b[^>]*>(.*?)</script>#is', '', $rendered);
+        $rendered = preg_replace('/\son[a-z]+\s*=\s*(?:"[^"]*"|\'[^\']*\'|[^\s>]+)/i', '', $rendered);
+
+        if (strpos($rendered, '<p>') === false && strpos($rendered, '<div') === false) {
+            if (strpos($rendered, '**') !== false || strpos($rendered, '# ') !== false) {
+                $rendered = preg_replace('/^### (.*$)/m', '<h5 class="fw-bold mt-4 mb-2">$1</h5>', $rendered);
+                $rendered = preg_replace('/^## (.*$)/m', '<h4 class="fw-bold text-primary mt-4 mb-2">$1</h4>', $rendered);
+                $rendered = preg_replace('/^# (.*$)/m', '<h3 class="fw-bold text-primary mt-4 mb-2">$1</h3>', $rendered);
+                $rendered = preg_replace('/\*\*(.*?)\*\*/s', '<strong>$1</strong>', $rendered);
+                $rendered = preg_replace('/\*(.*?)\*/s', '<em>$1</em>', $rendered);
+            }
+            $rendered = nl2br($rendered);
+        }
+
+        $bulan_indo = [
+            1 => 'Januari', 2 => 'Februari', 3 => 'Maret', 4 => 'April',
+            5 => 'Mei', 6 => 'Juni', 7 => 'Juli', 8 => 'Agustus',
+            9 => 'September', 10 => 'Oktober', 11 => 'November', 12 => 'Desember'
+        ];
+        $tgl_src = !empty($berita->tanggal) ? $berita->tanggal : ($berita->created_at ?? 'now');
+        $ts = strtotime($tgl_src);
+        $tgl_label = $ts ? ((int) date('j', $ts) . ' ' . ($bulan_indo[(int) date('n', $ts)] ?? date('M', $ts)) . ' ' . date('Y', $ts)) : '-';
+
+        $slug_or_id = !empty($berita->slug) ? $berita->slug : $berita->id;
+
+        $this->output->set_output(json_encode([
+            'success' => true,
+            'data' => [
+                'id' => (int) $berita->id,
+                'slug' => (string) ($berita->slug ?? ''),
+                'judul' => (string) ($berita->judul ?? ''),
+                'kategori' => (string) ($berita->kategori ?: 'Berita Sekolah'),
+                'penulis' => trim((string) ($berita->penulis ?: 'Tim Publikasi Sekolah')),
+                'tanggal' => $tgl_label,
+                'dibaca' => ((int) ($berita->dibaca ?? 0)) + 1,
+                'gambar_url' => $gambar_url,
+                'gambar_fallback' => $gambar_fallback,
+                'web_url' => base_url('berita/' . $slug_or_id),
+                'isi_html' => $rendered,
+            ]
+        ]));
     }
 }

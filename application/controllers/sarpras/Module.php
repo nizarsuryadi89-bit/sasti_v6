@@ -18,7 +18,7 @@ class Module extends CI_Controller
         $this->load->library(['session', 'Sarpras_access']);
         $this->_ensure_sarpras_tables();
         $menu_flag = APPPATH . 'cache/sarpras_menu_ready.flag';
-        if (!file_exists($menu_flag)) {
+        if (!file_exists($menu_flag) && method_exists($this->sarpras_access, 'ensure_menu_registered')) {
             $this->sarpras_access->ensure_menu_registered();
             @file_put_contents($menu_flag, date('c'));
         }

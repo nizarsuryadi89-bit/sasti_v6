@@ -234,14 +234,14 @@
 
     <div class="row g-4 mb-4">
         <!-- Filter Card -->
-        <div class="col-lg-8">
+        <div class="col-12">
             <div class="p-card shadow-sm h-100">
                 <div class="p-4 bg-light bg-opacity-50 border-bottom">
                     <h6 class="fw-bold mb-0 text-dark"><i class="bi bi-funnel-fill me-2 text-primary"></i>Saring Berdasarkan Periode</h6>
                 </div>
                 <div class="p-4">
                     <form action="<?= base_url('pelanggaran/laporan_pelanggaran_reward') ?>" method="get" class="row g-3">
-                        <div class="col-md-10">
+                        <div class="col-9">
                             <label class="form-label fw-bold text-muted small text-uppercase">Tahun Ajaran</label>
                             <select name="tahun_id" id="tahun_id" class="form-select rounded-3 border-light shadow-sm" onchange="this.form.submit()">
                                 <?php if (!empty($tahunajaran_list)): ?>
@@ -255,7 +255,7 @@
                                 <?php endif; ?>
                             </select>
                         </div>
-                        <div class="col-md-2 d-flex align-items-end">
+                        <div class="col-3 d-flex align-items-end">
                             <button type="submit" class="btn btn-primary w-100 py-2 rounded-3 shadow-sm">
                                 <i class="bi bi-search"></i>
                             </button>
@@ -266,7 +266,7 @@
         </div>
 
         <!-- Stats Overview -->
-        <div class="col-lg-4">
+        <div class="col-12">
             <div class="row g-3">
                 <div class="col-12">
                     <div class="p-card stat-rp-card">
@@ -297,7 +297,7 @@
     <!-- History Tables -->
     <div class="row g-4">
         <!-- Pelanggaran Section -->
-        <div class="col-lg-6">
+        <div class="col-12">
             <div class="p-card h-100 border-top border-4 border-danger">
                 <div class="p-4 bg-light border-bottom d-flex justify-content-between align-items-center">
                     <h5 class="fw-bold mb-0 text-danger"><i class="bi bi-slash-circle-fill me-2"></i>Catatan Pelanggaran</h5>
@@ -348,7 +348,7 @@
         </div>
 
         <!-- Reward Section -->
-        <div class="col-lg-6">
+        <div class="col-12">
             <div class="p-card h-100 border-top border-4 border-success">
                 <div class="p-4 bg-light border-bottom d-flex justify-content-between align-items-center">
                     <h5 class="fw-bold mb-0 text-success"><i class="bi bi-award-fill me-2"></i>Catatan Prestasi</h5>

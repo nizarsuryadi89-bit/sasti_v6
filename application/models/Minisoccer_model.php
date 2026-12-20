@@ -1,0 +1,187 @@
+<?php
+defined('BASEPATH') or exit('No direct script access allowed');
+
+class Minisoccer_model extends CI_Model
+{
+    public function __construct()
+    {
+        parent::__construct();
+        $this->ensure_table();
+    }
+
+    public function ensure_table()
+    {
+        $this->db->query("CREATE TABLE IF NOT EXISTS tbl_minisoccer (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            tanggal DATE NOT NULL,
+            guru_id INT NOT NULL,
+            jumlah_main INT NOT NULL DEFAULT 1,
+            jumlah_gol INT NOT NULL DEFAULT 0,
+            hasil ENUM('menang','seri','kalah') NOT NULL DEFAULT 'menang',
+            poin INT NOT NULL DEFAULT 0,
+            catatan VARCHAR(255) NULL DEFAULT NULL,
+            created_by VARCHAR(100) NULL DEFAULT NULL,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            INDEX (guru_id),
+            INDEX (tanggal)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;");
+    }
+
+    public function ensure_menu_registered()
+    {
+        if (!$this->db->table_exists('tbl_menu') || !$this->db->table_exists('tbl_submenu')) {
+            return;
+        }
+        $exists = $this->db->where('url', 'minisoccer')->get('tbl_submenu')->row();
+        if ($exists) {
+            return;
+        }
+
+        $parent = $this->db->where('title', 'Layanan Sekolah')->get('tbl_menu')->row();
+        if (!$parent) {
+            $parent = $this->db->where('url', '#')->where('is_active', 1)->order_by('urutan', 'ASC')->get('tbl_menu')->row();
+        }
+        if (!$parent) {
+            return;
+        }
+
+        $fields = $this->db->list_fields('tbl_submenu');
+        $row = [
+            'menu_id'          => (int) $parent->id,
+            'kategori_submenu' => in_array('kategori_submenu', $fields, true) ? 'Olahraga & Kebersamaan' : null,
+            'title'            => 'Mini Soccer Guru',
+            'url'              => 'minisoccer',
+            'akses_role'       => 'administrator,superadmin,admin,guru,kurikulum,wakasek,operator,kepsek',
+            'urutan'           => 15,
+            'is_active'        => 1,
+        ];
+        if (in_array('akses_users', $fields, true)) {
+            $row['akses_users'] = '';
+        }
+        $this->db->insert('tbl_submenu', array_intersect_key($row, array_flip($fields)));
+    }
+
+    public function get_guru_laki_aktif()
+    {
+        $this->db->from('tbl_guru');
+        if ($this->db->field_exists('guru_status', 'tbl_guru')) {
+            $this->db->where('LOWER(COALESCE(guru_status, "aktif")) =', 'aktif');
+        }
+
+        $gender_col = null;
+        foreach (['guru_jk', 'guru_jenkel', 'guru_kelamin', 'jenis_kelamin', 'kelamin', 'jenkel', 'jk'] as $col) {
+            if ($this->db->field_exists($col, 'tbl_guru')) {
+                $gender_col = $col;
+                break;
+            }
+        }
+        if ($gender_col !== null) {
+            $this->db->where_in("LOWER(TRIM(COALESCE({$gender_col}, '')))", ['l', 'laki-laki', 'laki laki', 'pria']);
+        }
+
+        $this->db->order_by('guru_namalengkap', 'ASC');
+        return $this->db->get()->result();
+    }
+
+    public function get_klasemen()
+    {
+        $gurus = $this->get_guru_laki_aktif();
+        $rows = $this->db->select("
+                guru_id,
+                SUM(jumlah_main) AS total_main,
+                SUM(CASE WHEN hasil = 'menang' THEN jumlah_main ELSE 0 END) AS total_menang,
+                SUM(CASE WHEN hasil = 'seri' THEN jumlah_main ELSE 0 END) AS total_seri,
+                SUM(CASE WHEN hasil = 'kalah' THEN jumlah_main ELSE 0 END) AS total_kalah,
+                SUM(jumlah_gol) AS total_gol,
+                SUM(poin) AS total_poin
+            ")
+            ->from('tbl_minisoccer')
+            ->group_by('guru_id')
+            ->get()->result();
+
+        $stat_map = [];
+        foreach ($rows as $r) {
+            $stat_map[(int) $r->guru_id] = $r;
+        }
+
+        $klasemen = [];
+        foreach ($gurus as $g) {
+            $st = $stat_map[(int) $g->guru_id] ?? null;
+            $klasemen[] = (object) [
+                'guru_id'          => (int) $g->guru_id,
+                'guru_namalengkap' => $g->guru_namalengkap,
+                'guru_nip'         => $g->guru_nip ?? '-',
+                'guru_photo'       => $g->guru_foto ?? ($g->foto ?? ($g->guru_photo ?? '')),
+                'total_main'       => $st ? (int) $st->total_main : 0,
+                'total_menang'     => $st ? (int) $st->total_menang : 0,
+                'total_seri'       => $st ? (int) $st->total_seri : 0,
+                'total_kalah'      => $st ? (int) $st->total_kalah : 0,
+                'total_gol'        => $st ? (int) $st->total_gol : 0,
+                'total_poin'       => $st ? (int) $st->total_poin : 0,
+            ];
+        }
+
+        usort($klasemen, function ($a, $b) {
+            if ($b->total_poin !== $a->total_poin) {
+                return $b->total_poin <=> $a->total_poin;
+            }
+            $a_played = $a->total_main > 0 ? 1 : 0;
+            $b_played = $b->total_main > 0 ? 1 : 0;
+            if ($b_played !== $a_played) {
+                return $b_played <=> $a_played;
+            }
+            if ($b->total_gol !== $a->total_gol) {
+                return $b->total_gol <=> $a->total_gol;
+            }
+            if ($b->total_menang !== $a->total_menang) {
+                return $b->total_menang <=> $a->total_menang;
+            }
+            if ($b->total_main !== $a->total_main) {
+                return $b->total_main <=> $a->total_main;
+            }
+            return strcmp((string) $a->guru_namalengkap, (string) $b->guru_namalengkap);
+        });
+
+        return $klasemen;
+    }
+
+    public function get_riwayat($limit = 100)
+    {
+        $photo_select = "'' AS guru_photo";
+        foreach (['guru_foto', 'foto', 'guru_photo'] as $pcol) {
+            if ($this->db->field_exists($pcol, 'tbl_guru')) {
+                $photo_select = "g.{$pcol} AS guru_photo";
+                break;
+            }
+        }
+        return $this->db->select("m.*, g.guru_namalengkap, {$photo_select}", FALSE)
+            ->from('tbl_minisoccer m')
+            ->join('tbl_guru g', 'g.guru_id = m.guru_id', 'left')
+            ->order_by('m.tanggal', 'DESC')
+            ->order_by('m.id', 'DESC')
+            ->limit((int) $limit)
+            ->get()->result();
+    }
+
+    public function insert_match($data)
+    {
+        $this->db->insert('tbl_minisoccer', $data);
+        return $this->db->insert_id();
+    }
+
+    public function delete_match($id)
+    {
+        return $this->db->where('id', (int) $id)->delete('tbl_minisoccer');
+    }
+
+    public function get_inputted_guru_ids_by_date($tanggal)
+    {
+        $rows = $this->db->select('DISTINCT(guru_id) as guru_id', FALSE)
+            ->from('tbl_minisoccer')
+            ->where('tanggal', $tanggal)
+            ->get()->result();
+        return array_map(function ($r) {
+            return (int) $r->guru_id;
+        }, $rows);
+    }
+}

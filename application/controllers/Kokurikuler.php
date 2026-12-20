@@ -1387,11 +1387,25 @@ class Kokurikuler extends CI_Controller
             return;
         }
 
+        $id = (int) $id;
         $this->load->model('Kuis_model');
+        $kuis = $this->Kuis_model->get_kuis_by_id($id);
+        if (!$kuis) {
+            $this->session->set_flashdata('error', 'Quiz tidak ditemukan.');
+            redirect('kokurikuler/kelola_quiz');
+            return;
+        }
+
+        if ($this->Kuis_model->has_student_data($id)) {
+            $this->session->set_flashdata('error', 'Kuis tidak dapat dihapus karena sudah terdapat isi data pengerjaan/hasil kuis siswa.');
+            redirect('kokurikuler/kelola_quiz');
+            return;
+        }
+
         if ($this->Kuis_model->delete_kuis($id)) {
             $this->session->set_flashdata('success', 'Quiz Ko-kurikuler berhasil dihapus.');
         } else {
-            $this->session->set_flashdata('error', 'Quiz tidak dapat dihapus karena tidak ditemukan atau sudah memiliki data pengerjaan siswa.');
+            $this->session->set_flashdata('error', 'Kuis tidak dapat dihapus karena sudah terdapat isi data pengerjaan/hasil kuis siswa atau gagal diproses.');
         }
         redirect('kokurikuler/kelola_quiz');
     }

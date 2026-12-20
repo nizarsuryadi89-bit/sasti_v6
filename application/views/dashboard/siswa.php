@@ -302,6 +302,44 @@
             </div>
         <?php endif; ?>
 
+        <?php
+        $CI =& get_instance();
+        $CI->load->model('Web_model');
+        $web_profil = $CI->Web_model->get_profil();
+        $visi_text = trim((string) ($web_profil->visi ?? ''));
+        $misi_text = trim((string) ($web_profil->misi ?? ''));
+        if ($visi_text !== '' || $misi_text !== ''):
+        ?>
+        <div class="card border-0 shadow-sm rounded-4 mb-4 reveal" style="background: #ffffff; border-left: 4px solid #2563eb !important; animation-delay: 0.14s;">
+            <div class="card-body p-3">
+                <div class="d-flex align-items-center gap-2 mb-2">
+                    <span class="rounded-3 bg-primary bg-opacity-10 text-primary d-inline-flex align-items-center justify-content-center" style="width: 30px; height: 30px;">
+                        <i class="bi bi-compass-fill"></i>
+                    </span>
+                    <h6 class="fw-bold mb-0 dash-section-title text-dark">Visi &amp; Misi Sekolah</h6>
+                </div>
+                <div id="visiMisiPreview" class="small text-secondary" style="line-height: 1.5; max-height: 92px; overflow: hidden; position: relative;">
+                    <?php if ($visi_text !== ''): ?>
+                        <div class="mb-2">
+                            <span class="fw-bold text-primary">Visi:</span>
+                            <span class="text-dark"><?= nl2br(htmlspecialchars($visi_text)) ?></span>
+                        </div>
+                    <?php endif; ?>
+                    <?php if ($misi_text !== ''): ?>
+                        <div>
+                            <span class="fw-bold text-success">Misi:</span>
+                            <span><?= nl2br(htmlspecialchars($misi_text)) ?></span>
+                        </div>
+                    <?php endif; ?>
+                </div>
+                <button type="button" id="btnToggleVisiMisi" class="btn btn-link btn-sm p-0 mt-2 fw-semibold text-decoration-none"
+                    onclick="const box=document.getElementById('visiMisiPreview'); const expanded=box.style.maxHeight==='none'; box.style.maxHeight=expanded?'92px':'none'; this.innerHTML=expanded?'Selengkapnya <i class=\'bi bi-chevron-down\'></i>':'Sembunyikan <i class=\'bi bi-chevron-up\'></i>';">
+                    Selengkapnya <i class="bi bi-chevron-down"></i>
+                </button>
+            </div>
+        </div>
+        <?php endif; ?>
+
         <!-- 4. LAYANAN MANDIRI (GRID SERVICES) -->
         <div class="mb-4 reveal" style="animation-delay: 0.16s;">
             <div class="d-flex align-items-center mb-3">
@@ -340,6 +378,52 @@
                 <?php endforeach; ?>
             </div>
         </div>
+
+        <!-- BERITA TERBARU SEKOLAH -->
+        <?php
+        $berita_terbaru = $CI->Web_model->get_berita(5);
+        if (!empty($berita_terbaru)):
+        ?>
+        <div class="mb-4 reveal" style="animation-delay: 0.17s;">
+            <div class="d-flex align-items-center justify-content-between mb-2">
+                <div class="d-flex align-items-center">
+                    <i class="bi bi-newspaper text-primary me-2 fs-5"></i>
+                    <h6 class="fw-bold mb-0 dash-section-title">BERITA TERBARU SEKOLAH</h6>
+                </div>
+                <a href="<?= base_url('web/berita') ?>" class="small text-decoration-none fw-semibold">Lihat Semua &rarr;</a>
+            </div>
+            <div class="card border-0 shadow-sm rounded-4 bg-white overflow-hidden">
+                <div class="list-group list-group-flush">
+                    <?php foreach ($berita_terbaru as $b):
+                        $b_url = base_url('web/berita_detail/' . (!empty($b->slug) ? $b->slug : $b->id));
+                        $b_tgl = !empty($b->created_at) ? date('d M Y', strtotime($b->created_at)) : (!empty($b->tanggal) ? date('d M Y', strtotime($b->tanggal)) : '');
+                    ?>
+                        <a href="<?= $b_url ?>" class="list-group-item list-group-item-action p-3 d-flex align-items-center gap-3">
+                            <?php if (!empty($b->gambar)): ?>
+                                <img src="<?= base_url($b->gambar) ?>" alt="Berita" class="rounded-3 flex-shrink-0 border" style="width: 54px; height: 54px; object-fit: cover;">
+                            <?php else: ?>
+                                <div class="rounded-3 bg-primary bg-opacity-10 text-primary d-flex align-items-center justify-content-center flex-shrink-0" style="width: 54px; height: 54px;">
+                                    <i class="bi bi-newspaper fs-4"></i>
+                                </div>
+                            <?php endif; ?>
+                            <div class="overflow-hidden flex-grow-1">
+                                <div class="fw-bold text-dark small text-truncate"><?= htmlspecialchars($b->judul) ?></div>
+                                <div class="d-flex align-items-center gap-2 mt-1">
+                                    <?php if (!empty($b->kategori)): ?>
+                                        <span class="badge bg-primary bg-opacity-10 text-primary rounded-pill" style="font-size: 0.65rem;"><?= htmlspecialchars($b->kategori) ?></span>
+                                    <?php endif; ?>
+                                    <?php if ($b_tgl !== ''): ?>
+                                        <small class="text-muted" style="font-size: 0.7rem;"><i class="bi bi-calendar3 me-1"></i><?= $b_tgl ?></small>
+                                    <?php endif; ?>
+                                </div>
+                            </div>
+                            <i class="bi bi-chevron-right text-muted small flex-shrink-0"></i>
+                        </a>
+                    <?php endforeach; ?>
+                </div>
+            </div>
+        </div>
+        <?php endif; ?>
 
         <!-- 5. RECENT ACTIVITIES -->
         <div class="row g-3 mb-4 reveal" style="animation-delay: 0.18s;">
