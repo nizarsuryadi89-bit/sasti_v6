@@ -159,3 +159,10 @@ $route['kurikulum/(:any)/(:any)'] = 'kurikulum/$1/$2';
 // Live 3D Monitoring Sekolah & KBM
 $route['live'] = 'live/index';
 $route['live/(:any)'] = 'live/$1';
+
+// Modul Simulasi Pembelajaran Game 3D (EduQuest 3D)
+$route['game3d'] = 'game3d/index';
+$route['game3d/(:any)'] = 'game3d/$1';
+$route['game3d/(:any)/(:any)'] = 'game3d/$1/$2';
+$route['game3d/(:any)/(:any)/(:any)'] = 'game3d/$1/$2/$3';
+

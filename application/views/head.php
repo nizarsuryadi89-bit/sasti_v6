@@ -1168,6 +1168,29 @@
                     </li>
                     <?php
                 }
+
+                // Menu Simulasi Pembelajaran Game 3D (EduQuest 3D) untuk Guru, Admin, & Siswa
+                $g3d_roles = ['guru', 'guru_umum', 'walikelas', 'bk', 'kurikulum', 'wakasek', 'admin', 'administrator', 'superadmin', 'kepsek', 'siswa'];
+                $g3d_already = false;
+                if (!empty($menus)) {
+                    foreach ($menus as $m_item) {
+                        if (strpos((string)$m_item->url, 'game3d') !== false) {
+                            $g3d_already = true;
+                            break;
+                        }
+                    }
+                }
+                if (!$g3d_already && (in_array($cur_role_kc, $g3d_roles) || in_array($level, $g3d_roles) || array_intersect($all_roles_kc, $g3d_roles))) {
+                    $is_g3d_active = ($this->uri->segment(1) == 'game3d');
+                    ?>
+                    <div class="sidebar-heading mt-3 text-info" style="font-size: 0.72rem; letter-spacing: 0.05em;">PEMBELAJARAN 3D</div>
+                    <li class="sidebar-item">
+                        <a class="sidebar-link <?= $is_g3d_active ? 'active' : '' ?>" href="<?= base_url('game3d') ?>">
+                            <i class="bi bi-badge-3d-fill text-info"></i> Simulasi Game 3D
+                        </a>
+                    </li>
+                    <?php
+                }
                 ?>
 
                 <!-- Menu Sarpras dikelola dinamis melalui tbl_menu & tbl_submenu (Setting Menu) -->

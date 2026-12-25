@@ -349,6 +349,7 @@
             <div class="row g-2">
                 <?php
                 $menus = [
+                    ['url' => 'game3d/siswa', 'icon' => 'badge-3d-fill', 'bg' => '#4f46e5', 'label' => 'Game 3D'],
                     ['url' => '#modalPesanSiswa', 'icon' => 'chat-dots-fill', 'bg' => '#8e44ad', 'label' => 'DM Guru'],
                     ['url' => 'karya', 'icon' => 'palette-fill', 'bg' => '#6366f1', 'label' => 'Karya Siswa'],
                     ['url' => 'portfolio', 'icon' => 'person-badge-fill', 'bg' => '#0ea5e9', 'label' => 'Portofolio'],
