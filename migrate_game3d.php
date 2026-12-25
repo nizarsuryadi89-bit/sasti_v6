@@ -33,6 +33,12 @@ if (!defined('BASEPATH')) {
             exit(1);
         }
     }
+    // Pastikan kolom mode_game tersedia jika tabel sudah dibuat sebelumnya
+    $colCheck = $mysqli->query("SHOW COLUMNS FROM `tbl_game3d_misi` LIKE 'mode_game'");
+    if ($colCheck && $colCheck->num_rows === 0) {
+        $mysqli->query("ALTER TABLE `tbl_game3d_misi` ADD COLUMN `mode_game` VARCHAR(30) NOT NULL DEFAULT 'diorama' AFTER `tema_dunia`");
+        echo "[OK] Kolom mode_game ditambahkan ke tbl_game3d_misi.\n";
+    }
     echo "Migrasi modul Simulasi Pembelajaran 3D selesai.\n";
     $mysqli->close();
 }
@@ -47,6 +53,7 @@ function get_game3d_schema_queries()
                 `judul` VARCHAR(200) NOT NULL,
                 `deskripsi` TEXT NULL,
                 `tema_dunia` VARCHAR(40) NOT NULL DEFAULT 'kampus',
+                `mode_game` VARCHAR(30) NOT NULL DEFAULT 'diorama',
                 `jadwal_id` INT(11) NULL DEFAULT NULL,
                 `mapel_id` INT(11) NULL DEFAULT NULL,
                 `rombel_id` INT(11) NULL DEFAULT NULL,

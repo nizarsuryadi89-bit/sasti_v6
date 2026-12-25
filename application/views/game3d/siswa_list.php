@@ -90,6 +90,8 @@
         <div class="row g-3">
             <?php foreach ($misi_list as $m):
                 $tema = $tema_options[$m['tema_dunia']] ?? ['label' => 'Dunia 3D', 'icon' => 'bi-globe', 'badge' => '#3b82f6'];
+                $mode_key = !empty($m['mode_game']) ? $m['mode_game'] : 'diorama';
+                $mode_info = ($mode_options ?? [])[$mode_key] ?? ['label' => 'Simulator Diorama 3D', 'icon' => 'bi-house-heart-fill', 'badge' => '#f59e0b'];
                 $has_active = !empty($m['sesi_aktif']);
                 $max_try = (int)$m['max_percobaan'];
                 $can_retry = ($max_try <= 0 || (int)$m['total_percobaan'] < $max_try);
@@ -100,9 +102,14 @@
                     <div style="height: 6px; background: <?= htmlspecialchars($tema['badge']) ?>;"></div>
                     <div class="card-body p-4 d-flex flex-column flex-grow-1">
                         <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
-                            <span class="badge rounded-pill px-2.5 py-1 text-white" style="background: <?= htmlspecialchars($tema['badge']) ?>; font-size:0.7rem;">
-                                <i class="bi <?= htmlspecialchars($tema['icon']) ?> me-1"></i><?= htmlspecialchars($tema['label']) ?>
-                            </span>
+                            <div class="d-flex gap-1 flex-wrap">
+                                <span class="badge rounded-pill px-2.5 py-1 text-white" style="background: <?= htmlspecialchars($mode_info['badge']) ?>; font-size:0.68rem;">
+                                    <i class="bi <?= htmlspecialchars($mode_info['icon']) ?> me-1"></i><?= $mode_key === 'diorama' ? 'Simulator Diorama 3D' : 'Eksplorasi 3D' ?>
+                                </span>
+                                <span class="badge rounded-pill px-2.5 py-1 text-white" style="background: <?= htmlspecialchars($tema['badge']) ?>; font-size:0.68rem;">
+                                    <i class="bi <?= htmlspecialchars($tema['icon']) ?> me-1"></i><?= htmlspecialchars($tema['label']) ?>
+                                </span>
+                            </div>
                             <?php if ($m['is_tuntas']): ?>
                                 <span class="badge bg-success-subtle text-success rounded-pill px-2.5 py-1" style="font-size:0.7rem;">
                                     <i class="bi bi-patch-check-fill me-1"></i> Tuntas

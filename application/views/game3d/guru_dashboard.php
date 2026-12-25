@@ -166,6 +166,8 @@
         <div class="row g-3">
             <?php foreach ($misi_list as $m):
                 $tema = $tema_options[$m['tema_dunia']] ?? ['label' => ucfirst($m['tema_dunia']), 'icon' => 'bi-globe', 'badge' => '#4f46e5'];
+                $mode_key = !empty($m['mode_game']) ? $m['mode_game'] : 'diorama';
+                $mode_info = $mode_options[$mode_key] ?? ['label' => 'Simulator Diorama 3D', 'icon' => 'bi-house-heart-fill', 'badge' => '#f59e0b'];
                 $status_badge = $m['status'] === 'aktif' ? 'bg-success-subtle text-success' : ($m['status'] === 'draft' ? 'bg-secondary-subtle text-secondary' : 'bg-dark-subtle text-dark');
             ?>
             <div class="col-md-6 col-xl-4">
@@ -173,9 +175,14 @@
                     <div class="g3d-tema-bar" style="background: <?= htmlspecialchars($tema['badge']) ?>;"></div>
                     <div class="card-body p-4 d-flex flex-column flex-grow-1">
                         <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
-                            <span class="badge rounded-pill <?= $status_badge ?> px-2.5 py-1 text-uppercase" style="font-size: 0.68rem;">
-                                <?= htmlspecialchars($m['status']) ?>
-                            </span>
+                            <div class="d-flex gap-1 flex-wrap">
+                                <span class="badge rounded-pill <?= $status_badge ?> px-2.5 py-1 text-uppercase" style="font-size: 0.68rem;">
+                                    <?= htmlspecialchars($m['status']) ?>
+                                </span>
+                                <span class="badge rounded-pill px-2.5 py-1 text-white" style="font-size: 0.68rem; background: <?= htmlspecialchars($mode_info['badge']) ?>;">
+                                    <i class="bi <?= htmlspecialchars($mode_info['icon']) ?> me-1"></i><?= $mode_key === 'diorama' ? 'Diorama 3D' : 'Eksplorasi 3D' ?>
+                                </span>
+                            </div>
                             <span class="badge g3d-code-pill rounded-pill px-2.5 py-1" title="Kode Misi untuk dibagikan ke siswa">
                                 KODE: <?= htmlspecialchars($m['kode_misi']) ?>
                             </span>
@@ -315,7 +322,26 @@
                 </div>
 
                 <div class="mb-3">
-                    <label class="form-label fw-semibold">Tema Dunia 3D</label>
+                    <label class="form-label fw-semibold">Mode Simulasi Game 3D</label>
+                    <div class="row g-2">
+                        <?php foreach ($mode_options as $mk => $mv): ?>
+                        <div class="col-md-6">
+                            <label class="border rounded-3 p-2.5 d-flex align-items-start gap-2 w-100" style="cursor:pointer;">
+                                <input class="form-check-input mt-1" type="radio" name="mode_game" value="<?= htmlspecialchars($mk) ?>" id="mode_<?= htmlspecialchars($mk) ?>" <?= $mk === 'diorama' ? 'checked' : '' ?>>
+                                <div>
+                                    <div class="fw-semibold small text-dark">
+                                        <i class="bi <?= htmlspecialchars($mv['icon']) ?> me-1" style="color:<?= htmlspecialchars($mv['badge']) ?>"></i><?= htmlspecialchars($mv['label']) ?>
+                                    </div>
+                                    <div class="text-muted" style="font-size: 0.72rem;"><?= htmlspecialchars($mv['desc']) ?></div>
+                                </div>
+                            </label>
+                        </div>
+                        <?php endforeach; ?>
+                    </div>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label fw-semibold">Tema Latar Dunia 3D</label>
                     <div class="row g-2">
                         <?php foreach ($tema_options as $tk => $tv): ?>
                         <div class="col-6">
@@ -411,6 +437,10 @@ function openModalMisi(data = null) {
     document.getElementById('misi_status').value = data ? (data.status || 'aktif') : 'aktif';
     document.getElementById('misi_slot').value = data ? (data.target_slot_nilai || 'tugas1') : 'tugas1';
     document.getElementById('misi_urutan_ketat').checked = data ? (parseInt(data.urutan_ketat || 0) === 1) : false;
+
+    const mode = data ? (data.mode_game || 'diorama') : 'diorama';
+    const modeRadio = document.getElementById('mode_' + mode);
+    if (modeRadio) modeRadio.checked = true;
 
     const tema = data ? (data.tema_dunia || 'kampus') : 'kampus';
     const radio = document.getElementById('tema_' + tema);

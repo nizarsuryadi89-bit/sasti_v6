@@ -188,6 +188,7 @@ class Game3d extends CI_Controller
             'jadwal_list'   => $this->_get_jadwal_options($guru['guru_id'], $is_admin),
             'mapel_list'    => $this->_get_mapel_options(),
             'rombel_list'   => $this->_get_rombel_options(),
+            'mode_options'  => $this->Game3d_model->get_mode_options(),
             'tema_options'  => $this->Game3d_model->get_tema_options(),
             'slot_options'  => $this->Game3d_model->get_slot_nilai_options(),
             'stats'         => [
@@ -249,6 +250,12 @@ class Game3d extends CI_Controller
             $tema = 'kampus';
         }
 
+        $mode_valid = array_keys($this->Game3d_model->get_mode_options());
+        $mode_game = (string)$this->input->post('mode_game', true);
+        if (!in_array($mode_game, $mode_valid, true)) {
+            $mode_game = 'diorama';
+        }
+
         $slot_valid = array_keys($this->Game3d_model->get_slot_nilai_options());
         $slot = (string)$this->input->post('target_slot_nilai', true);
         if (!in_array($slot, $slot_valid, true)) {
@@ -265,6 +272,7 @@ class Game3d extends CI_Controller
             'judul'             => $judul,
             'deskripsi'         => trim((string)$this->input->post('deskripsi', true)),
             'tema_dunia'        => $tema,
+            'mode_game'         => $mode_game,
             'jadwal_id'         => $jadwal_id > 0 ? $jadwal_id : null,
             'mapel_id'          => $mapel_id > 0 ? $mapel_id : null,
             'rombel_id'         => $rombel_id > 0 ? $rombel_id : null,
@@ -303,9 +311,13 @@ class Game3d extends CI_Controller
         $guru = $this->_get_current_guru();
         $jadwals = $this->_get_jadwal_options($guru['guru_id'], $this->_is_admin());
         $first_jadwal = !empty($jadwals) ? (array)$jadwals[0] : null;
+        $mode = (string)$this->input->get('mode', true);
+        if (!in_array($mode, ['diorama', 'eksplorasi'], true)) {
+            $mode = 'diorama';
+        }
 
-        $misi_id = $this->Game3d_model->create_sample_misi($guru['guru_id'], $guru['guru_nama'], $first_jadwal);
-        $this->session->set_flashdata('success', 'Misi Contoh 3D dengan 4 Pos Target berhasil dibuat! Anda bisa langsung klik Pratinjau 3D atau ubah soalnya.');
+        $misi_id = $this->Game3d_model->create_sample_misi($guru['guru_id'], $guru['guru_nama'], $first_jadwal, $mode);
+        $this->session->set_flashdata('success', 'Misi Contoh Simulator 3D dengan 4 Pos Target berhasil dibuat! Klik Pratinjau 3D untuk langsung mencoba.');
         redirect('game3d/kelola_pos/' . $misi_id);
     }
 
@@ -683,6 +695,7 @@ class Game3d extends CI_Controller
             'title'        => 'Simulasi Pembelajaran 3D',
             'siswa'        => $siswa,
             'misi_list'    => $misi_list,
+            'mode_options' => $this->Game3d_model->get_mode_options(),
             'tema_options' => $this->Game3d_model->get_tema_options(),
         ];
 
@@ -708,7 +721,7 @@ class Game3d extends CI_Controller
 
     /**
      * Arena Simulasi Game 3D WebGL (Three.js) — Fullscreen Interaktif (HP & Laptop).
-     * Dapat diakses oleh Siswa (menyimpan progres/nilai) atau Guru (Mode Pratinjau).
+     * Mendukung Mode Simulator Diorama 3D Isometrik (play_diorama) & Eksplorasi 3D (play_3d).
      */
     public function main($misi_id)
     {
@@ -736,16 +749,16 @@ class Game3d extends CI_Controller
         $sesi = null;
         $jawaban_map = [];
         $player_name = (string)($this->session->userdata('nama') ?: 'Peserta');
+        $current_nim = (string)$this->session->userdata('username');
 
         if (!$is_preview) {
-            $nim = (string)$this->session->userdata('username');
-            $siswa = $this->Siswa_model->get_siswa_by_user($nim);
+            $siswa = $this->Siswa_model->get_siswa_by_user($current_nim);
             $player_name = is_array($siswa) && !empty($siswa['nama']) ? $siswa['nama'] : $player_name;
             $rombel_id   = is_array($siswa) ? ($siswa['rombel_id'] ?? null) : null;
             $rombel_nama = is_array($siswa) ? ($siswa['rombel_nama'] ?? '') : '';
 
             $force_new = ((int)$this->input->get('ulangi') === 1);
-            $res = $this->Game3d_model->get_active_or_create_sesi($misi, $nim, $player_name, $rombel_id, $rombel_nama, $force_new);
+            $res = $this->Game3d_model->get_active_or_create_sesi($misi, $current_nim, $player_name, $rombel_id, $rombel_nama, $force_new);
             if (!$res['ok']) {
                 $this->session->set_flashdata('error', $res['message']);
                 redirect('game3d/siswa');
@@ -789,17 +802,39 @@ class Game3d extends CI_Controller
             ];
         }
 
+        // Papan peringkat kelas untuk HUD Peringkat & HP Belajar
+        $leaderboard = $this->Game3d_model->get_leaderboard_misi($misi_id, 15);
+        $my_rank = null;
+        foreach ($leaderboard as $lb) {
+            if ((string)$lb['siswa_nim'] === $current_nim) {
+                $my_rank = (int)$lb['rank'];
+                break;
+            }
+        }
+
+        // Pilih mode view (override via ?mode=diorama|eksplorasi tersedia untuk pratinjau)
+        $mode_override = (string)$this->input->get('mode', true);
+        $active_mode = in_array($mode_override, ['diorama', 'eksplorasi'], true)
+            ? $mode_override
+            : (!empty($misi['mode_game']) ? $misi['mode_game'] : 'diorama');
+
         $data = [
             'misi'        => $misi,
             'sesi'        => $sesi,
             'pos_client'  => $pos_client,
             'is_preview'  => $is_preview,
             'player_name' => $player_name,
+            'leaderboard' => $leaderboard,
+            'my_rank'     => $my_rank,
+            'active_mode' => $active_mode,
             'back_url'    => $is_preview ? base_url('game3d/kelola_pos/' . (int)$misi['id']) : base_url('game3d/siswa'),
         ];
 
-        // Fullscreen view tanpa sidebar agar pengalaman game 3D maksimal di HP & Laptop
-        $this->load->view('game3d/play_3d', $data);
+        if ($active_mode === 'diorama') {
+            $this->load->view('game3d/play_diorama', $data);
+        } else {
+            $this->load->view('game3d/play_3d', $data);
+        }
     }
 
     /**

@@ -33,6 +33,7 @@ class Game3d_model extends CI_Model
                 `judul` VARCHAR(200) NOT NULL,
                 `deskripsi` TEXT NULL,
                 `tema_dunia` VARCHAR(40) NOT NULL DEFAULT 'kampus',
+                `mode_game` VARCHAR(30) NOT NULL DEFAULT 'diorama',
                 `jadwal_id` INT(11) NULL DEFAULT NULL,
                 `mapel_id` INT(11) NULL DEFAULT NULL,
                 `rombel_id` INT(11) NULL DEFAULT NULL,
@@ -123,6 +124,32 @@ class Game3d_model extends CI_Model
         foreach ($queries as $sql) {
             $this->db->query($sql);
         }
+
+        // Pastikan kolom mode_game tersedia jika tabel sudah dibuat sebelumnya
+        if ($this->db->table_exists('tbl_game3d_misi') && !$this->db->field_exists('mode_game', 'tbl_game3d_misi')) {
+            $this->db->query("ALTER TABLE `tbl_game3d_misi` ADD COLUMN `mode_game` VARCHAR(30) NOT NULL DEFAULT 'diorama' AFTER `tema_dunia`");
+        }
+    }
+
+    /**
+     * Pilihan mode gameplay 3D yang dapat dipilih guru.
+     */
+    public function get_mode_options()
+    {
+        return [
+            'diorama' => [
+                'label' => 'Simulator Diorama 3D (Isometrik)',
+                'icon'  => 'bi-house-heart-fill',
+                'badge' => '#f59e0b',
+                'desc'  => 'Ruang belajar 3D isometrik hidup, NPC datang membawa target belajar, level, bintang penguasaan & upgrade ruang 3D',
+            ],
+            'eksplorasi' => [
+                'label' => 'Eksplorasi Dunia 3D (Petualangan)',
+                'icon'  => 'bi-compass-fill',
+                'badge' => '#3b82f6',
+                'desc'  => 'Siswa menggerakkan avatar 3D berkeliling peta menuju tiap pos target bercahaya',
+            ],
+        ];
     }
 
     /**
@@ -131,10 +158,10 @@ class Game3d_model extends CI_Model
     public function get_tema_options()
     {
         return [
-            'kampus'  => ['label' => 'Kampus Hijau Sekolah', 'icon' => 'bi-tree-fill', 'badge' => '#10b981', 'desc' => 'Taman kampus cerah, gedung kelas, pepohonan & jalan setapak'],
-            'pulau'   => ['label' => 'Pulau Ekspedisi Tropis', 'icon' => 'bi-water', 'badge' => '#0ea5e9', 'desc' => 'Pulau pasir pantai, laut biru berkilau, kelapa & dermaga'],
-            'lab'     => ['label' => 'Lab Sains Futuristik', 'icon' => 'bi-cpu-fill', 'badge' => '#6366f1', 'desc' => 'Ruang inovasi modern, grid neon hologram & pilar sains'],
-            'angkasa' => ['label' => 'Stasiun Luar Angkasa', 'icon' => 'bi-stars', 'badge' => '#8b5cf6', 'desc' => 'Platform orbit galaksi, bintang berkelip & planet bercincin'],
+            'kampus'  => ['label' => 'Pojok Belajar & Kampus', 'icon' => 'bi-tree-fill', 'badge' => '#10b981', 'desc' => 'Ruang belajar hangat beratap genteng, taman kampus cerah & rak buku'],
+            'pulau'   => ['label' => 'Paviliun Ekologi Tropis', 'icon' => 'bi-water', 'badge' => '#0ea5e9', 'desc' => 'Paviliun tepi pantai, laut biru berkilau, kelapa & alam tropis'],
+            'lab'     => ['label' => 'Lab Sains Futuristik', 'icon' => 'bi-cpu-fill', 'badge' => '#6366f1', 'desc' => 'Ruang riset modern, grid neon hologram & konsol sains'],
+            'angkasa' => ['label' => 'Observatorium Angkasa', 'icon' => 'bi-stars', 'badge' => '#8b5cf6', 'desc' => 'Stasiun orbit galaksi, bintang berkelip & planet bercincin'],
         ];
     }
 
@@ -408,13 +435,14 @@ class Game3d_model extends CI_Model
     /**
      * Buat misi contoh siap main dengan 4 pos target agar guru dapat langsung demo/adaptasi.
      */
-    public function create_sample_misi($guru_id, $guru_nama, $jadwal = null)
+    public function create_sample_misi($guru_id, $guru_nama, $jadwal = null, $mode_game = 'diorama')
     {
         $misi_data = [
             'kode_misi'         => $this->generate_kode_misi(),
-            'judul'             => 'Ekspedisi 3D: Ekosistem & Energi Berkelanjutan (Contoh)',
-            'deskripsi'         => 'Siswa menjelajahi 4 pos target pembelajaran di dunia 3D untuk memahami ekosistem, sumber energi terbarukan, dan analisis solusi ramah lingkungan di sekolah.',
+            'judul'             => 'Simulasi Belajar 3D: Ekosistem & Energi Berkelanjutan (Contoh)',
+            'deskripsi'         => 'Siswa menyelesaikan 4 target pembelajaran pada simulator 3D untuk memahami ekosistem, energi terbarukan, prinsip 3R, dan analisis solusi ramah lingkungan.',
             'tema_dunia'        => 'kampus',
+            'mode_game'         => in_array($mode_game, ['diorama', 'eksplorasi'], true) ? $mode_game : 'diorama',
             'jadwal_id'         => $jadwal ? (int)$jadwal['id'] : null,
             'mapel_id'          => $jadwal ? (int)$jadwal['mapel_id'] : null,
             'rombel_id'         => $jadwal ? (int)$jadwal['rombel_id'] : null,
@@ -946,4 +974,34 @@ class Game3d_model extends CI_Model
             'message' => "Berhasil menyinkronkan {$synced} nilai siswa ke kolom " . strtoupper($slot_kolom) . " pada Nilai Mapel.",
         ];
     }
+
+    /**
+     * Ambil papan peringkat siswa untuk 1 misi (untuk HUD Peringkat & HP Belajar).
+     */
+    public function get_leaderboard_misi($misi_id, $limit = 15)
+    {
+        $rows = $this->db->query("
+            SELECT siswa_nim,
+                   MAX(siswa_nama) AS siswa_nama,
+                   MAX(rombel_nama) AS rombel_nama,
+                   MAX(nilai_akhir) AS best_nilai,
+                   MAX(target_selesai) AS target_selesai,
+                   MIN(CASE WHEN durasi_detik > 0 THEN durasi_detik ELSE 99999 END) AS best_durasi
+            FROM tbl_game3d_sesi
+            WHERE misi_id = ?
+            GROUP BY siswa_nim
+            ORDER BY best_nilai DESC, target_selesai DESC, best_durasi ASC
+            LIMIT ?
+        ", [(int)$misi_id, (int)$limit])->result_array();
+
+        $rank = 1;
+        foreach ($rows as &$r) {
+            $r['rank'] = $rank++;
+            $r['best_nilai'] = round((float)$r['best_nilai'], 1);
+            $r['target_selesai'] = (int)$r['target_selesai'];
+        }
+        unset($r);
+        return $rows;
+    }
 }
+
