@@ -99,7 +99,8 @@ $dg_clock_init = date('H.i');
 $dg_ta_label = !empty($selected_tahun_label)
     ? trim((string) $selected_tahun_label)
     : (((int) date('n') >= 7) ? (date('Y') . '/' . ((int) date('Y') + 1)) : (((int) date('Y') - 1) . '/' . date('Y')));
-$dg_semester_label = ((int) date('n') >= 7) ? 'Ganjil' : 'Genap';
+$this->load->helper('semester');
+$dg_semester_label = get_semester_aktif($this);
 
 // Profil avatar dinamis berdasarkan jenis kelamin & usia guru
 $dg_avatar_jk = (isset($guru_jk) && strtoupper((string) $guru_jk) === 'P') ? 'P' : 'L';

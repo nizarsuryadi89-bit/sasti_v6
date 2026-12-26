@@ -122,7 +122,7 @@ $total_kelas_terlibat = count(array_unique(array_column($rekap, 'rombel_nama')))
             <button class="btn btn-premium btn-light" onclick="exportToExcel()">
                 <i class="bi bi-file-earmark-excel-fill"></i> Export Report
             </button>
-            <a href="<?= base_url('pelanggaran/cetak_rekap_pelanggaran?kelas=' . htmlspecialchars($kelas ?? '') . '&tanggal=' . htmlspecialchars($tanggal ?? '')) ?>" target="_blank" class="btn btn-premium btn-danger">
+            <a href="<?= base_url('pelanggaran/cetak_rekap_pelanggaran?kelas=' . htmlspecialchars($kelas ?? '') . '&tanggal=' . htmlspecialchars($tanggal ?? '') . '&semester=' . htmlspecialchars($semester_filter ?? '')) ?>" target="_blank" class="btn btn-premium btn-danger">
                 <i class="bi bi-file-earmark-pdf-fill"></i> Cetak PDF
             </a>
             <a href="javascript:history.back()" class="btn btn-premium btn-dark">
@@ -198,7 +198,7 @@ $total_kelas_terlibat = count(array_unique(array_column($rekap, 'rombel_nama')))
             <div class="p-card mb-4 p-4 border-0 shadow-sm bg-white">
                 <form action="<?= base_url('pelanggaran/rekap_pelanggaran') ?>" method="get"
                     class="row g-3 align-items-end">
-                    <div class="col-md-4">
+                    <div class="col-md-3">
                         <label class="form-label fw-bold text-muted small text-uppercase">Pilih Rombel</label>
                         <select name="kelas" class="form-select border-0 bg-light rounded-3 py-2 px-3">
                             <option value="">Semua Kelas</option>
@@ -208,7 +208,7 @@ $total_kelas_terlibat = count(array_unique(array_column($rekap, 'rombel_nama')))
                             <?php endforeach; ?>
                         </select>
                     </div>
-                    <div class="col-md-4">
+                    <div class="col-md-3">
                         <label class="form-label fw-bold text-muted small text-uppercase">Tahun Akademik</label>
                         <select name="tanggal" class="form-select border-0 bg-light rounded-3 py-2 px-3">
                             <?php if(isset($list_tahun)): ?>
@@ -225,7 +225,19 @@ $total_kelas_terlibat = count(array_unique(array_column($rekap, 'rombel_nama')))
                             <?php endif; ?>
                         </select>
                     </div>
-                    <div class="col-md-4">
+                    <div class="col-md-3">
+                        <label class="form-label fw-bold text-muted small text-uppercase">Semester</label>
+                        <?php
+                            $cur_sem_filter = isset($semester_filter) ? $semester_filter : (isset($semester_aktif) ? $semester_aktif : 'Ganjil');
+                            $cur_sem_aktif  = isset($semester_aktif) ? $semester_aktif : '';
+                        ?>
+                        <select name="semester" class="form-select border-0 bg-light rounded-3 py-2 px-3">
+                            <option value="Ganjil" <?= ($cur_sem_filter === 'Ganjil') ? 'selected' : '' ?>>Semester Ganjil <?= ($cur_sem_aktif === 'Ganjil') ? '(Aktif)' : '(History)' ?></option>
+                            <option value="Genap" <?= ($cur_sem_filter === 'Genap') ? 'selected' : '' ?>>Semester Genap <?= ($cur_sem_aktif === 'Genap') ? '(Aktif)' : '(History)' ?></option>
+                            <option value="all" <?= ($cur_sem_filter === 'all') ? 'selected' : '' ?>>Semua Semester (History Full TA)</option>
+                        </select>
+                    </div>
+                    <div class="col-md-3">
                         <button type="submit" class="btn btn-dark w-100 py-2 fw-bold rounded-3">
                             <i class="bi bi-funnel-fill me-2"></i> Tampilkan Data
                         </button>

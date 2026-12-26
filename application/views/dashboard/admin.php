@@ -30,6 +30,7 @@ $reset_requests          = $reset_requests ?? [];
 $tahunajaran_list        = $tahunajaran_list ?? [];
 $tahun_id                = $tahun_id ?? null;
 $selected_tahun_label    = $selected_tahun_label ?? date('Y');
+$semester_aktif          = $semester_aktif ?? (function_exists('get_semester_aktif') ? get_semester_aktif($this) : (((int)date('n') >= 7) ? 'Ganjil' : 'Genap'));
 $is_ramadhan             = $is_ramadhan ?? false;
 $total_jurnal_hari_ini   = $total_jurnal_hari_ini ?? 0;
 $total_infak_hari_ini    = $total_infak_hari_ini ?? 0;
@@ -644,7 +645,7 @@ if (!empty($demografi_siswa)) {
                 </div>
                 <div class="d-flex align-items-center justify-content-between pt-2 border-top border-light mt-1">
                     <span class="badge bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25 rounded-pill extra-small">
-                        Kedisiplinan
+                        Semester <?= htmlspecialchars($semester_aktif) ?>
                     </span>
                     <a href="<?= base_url('pelanggaran') ?>" class="text-danger text-decoration-none extra-small fw-bold">
                         Bimbingan <i class="bi bi-arrow-right"></i>
@@ -967,7 +968,7 @@ if (!empty($demografi_siswa)) {
                 <div class="d-flex justify-content-between align-items-center mb-4">
                     <div>
                         <h6 class="fw-bold outfit text-dark mb-1">Tren Evaluasi Perilaku Siswa</h6>
-                        <small class="text-muted">Perbandingan Reward Prestasi vs Pelanggaran (Tahun <?= htmlspecialchars($selected_tahun_label) ?>)</small>
+                        <small class="text-muted">Perbandingan Reward Prestasi vs Pelanggaran (TA <?= htmlspecialchars($selected_tahun_label) ?> • Pelanggaran: Semester <?= htmlspecialchars($semester_aktif) ?>)</small>
                     </div>
                     <div class="d-flex gap-3">
                         <span class="badge-pill-custom bg-success bg-opacity-10 text-success border border-success border-opacity-25">
@@ -1073,7 +1074,7 @@ if (!empty($demografi_siswa)) {
                     <h6 class="fw-bold outfit text-dark mb-0">
                         <i class="bi bi-exclamation-octagon text-danger me-2"></i> 5 Pelanggaran Terbanyak
                     </h6>
-                    <span class="text-muted extra-small">Statistik</span>
+                    <span class="badge bg-danger bg-opacity-10 text-danger rounded-pill px-2 py-1 extra-small fw-semibold">Sem. <?= htmlspecialchars($semester_aktif) ?></span>
                 </div>
                 <div class="list-group list-group-flush">
                     <?php if (!empty($top_pelanggaran_types)):

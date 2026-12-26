@@ -25,6 +25,15 @@ class Walikelas extends CI_Controller
         if (!$this->db->field_exists('file_jurnal', 'tbl_jurnal_walikelas')) {
             $this->db->query('ALTER TABLE tbl_jurnal_walikelas ADD COLUMN file_jurnal VARCHAR(255) NULL');
         }
+        // Ensure header_foto & header_posisi columns exist on tbl_rombel
+        if ($this->db->table_exists('tbl_rombel')) {
+            if (!$this->db->field_exists('header_foto', 'tbl_rombel')) {
+                $this->db->query('ALTER TABLE tbl_rombel ADD COLUMN header_foto VARCHAR(255) NULL');
+            }
+            if (!$this->db->field_exists('header_posisi', 'tbl_rombel')) {
+                $this->db->query("ALTER TABLE tbl_rombel ADD COLUMN header_posisi VARCHAR(20) NULL DEFAULT '50%'");
+            }
+        }
         // $this->load->model('Pelanggaran_model'); // Model terkait nilai/presensi jika dibutuhkan
     }
 
@@ -110,19 +119,25 @@ class Walikelas extends CI_Controller
             $absen_stats['persen_hadir'] = round(($absen_stats['hadir'] / $absen_stats['total']) * 100, 1);
         }
 
-        // 4. Batch Kesiangan
+        // 4. Batch Kesiangan (Semester Aktif — reset 0 di semester baru, history tetap tersimpan)
+        $this->load->helper('semester');
+        $this->load->model('Pelanggaran_model');
+        $wk_sem_aktif = get_semester_aktif($this);
+        $wk_has_sem = $this->db->field_exists('semester', 'tbl_pelanggaran_siswa');
+
         $kesiangan_stats = [
             'total' => 0,
             'siswa_terlambat' => 0
         ];
         $kesiangan_per_siswa = [];
-        $kesiangan_q = $this->db->select("s.nim, COUNT(ps.id) as jml_kesiangan")
+        $this->db->select("s.nim, COUNT(ps.id) as jml_kesiangan")
             ->from('tbl_siswa s')
             ->join('tbl_pelanggaran_siswa ps', "ps.nim = s.nim AND ps.pelanggaran_id IN (111, 112, 53)", 'inner')
-            ->where('s.rombel_id', $rombel->rombel_id)
-            ->group_by('s.nim')
-            ->get()
-            ->result();
+            ->where('s.rombel_id', $rombel->rombel_id);
+        if ($wk_has_sem) {
+            $this->db->where('ps.semester', $wk_sem_aktif);
+        }
+        $kesiangan_q = $this->db->group_by('s.nim')->get()->result();
 
         foreach ($kesiangan_q as $kq) {
             $kesiangan_per_siswa[$kq->nim] = (int)$kq->jml_kesiangan;
@@ -132,21 +147,22 @@ class Walikelas extends CI_Controller
             }
         }
 
-        // 5. Batch Pelanggaran & Poin Siaga
+        // 5. Batch Pelanggaran & Poin Siaga (Semester Aktif — reset 0 di semester baru, history utuh)
         $pelanggaran_stats = [
             'total_kasus' => 0,
             'total_poin'  => 0,
             'siswa_melanggar' => 0
         ];
         $pelanggaran_per_siswa = [];
-        $pelanggaran_q = $this->db->select("s.nim, COUNT(ps.id) as total_kasus, COALESCE(SUM(p.pelanggaran_point), 0) as total_poin")
+        $this->db->select("s.nim, COUNT(ps.id) as total_kasus, COALESCE(SUM(COALESCE(ps.pelanggaran_point, p.pelanggaran_point)), 0) as total_poin")
             ->from('tbl_siswa s')
             ->join('tbl_pelanggaran_siswa ps', 'ps.nim = s.nim', 'inner')
             ->join('tbl_pelanggaran p', 'ps.pelanggaran_id = p.pelanggaran_id', 'left')
-            ->where('s.rombel_id', $rombel->rombel_id)
-            ->group_by('s.nim')
-            ->get()
-            ->result();
+            ->where('s.rombel_id', $rombel->rombel_id);
+        if ($wk_has_sem) {
+            $this->db->where('ps.semester', $wk_sem_aktif);
+        }
+        $pelanggaran_q = $this->db->group_by('s.nim')->get()->result();
 
         foreach ($pelanggaran_q as $pq) {
             $pelanggaran_per_siswa[$pq->nim] = [
@@ -453,46 +469,11 @@ class Walikelas extends CI_Controller
         $this->load->view('footer');
     }
 
-    public function portofolio_siswa($nim)
+    /**
+     * Helper terpadu untuk menghitung metrik portofolio akademik siswa (S1-S6, mapel unggulan, klaster potensi)
+     */
+    private function _build_portfolio_metrics(array $nilai_arr)
     {
-        $this->load->model('Nilai_model');
-        $this->load->model('Pelanggaran_model');
-
-        $siswa = $this->Pelanggaran_model->get_siswa($nim)->row_array();
-        if (!$siswa) {
-            show_error('Data siswa tidak ditemukan.');
-            return;
-        }
-
-        $nilai_row = $this->Nilai_model->get_nilai_by_user($nim)->row_array();
-        $nilai_arr = is_array($nilai_row) ? $nilai_row : [];
-
-        // Semua reward / prestasi selama di SMAN 4 (tanpa batas 1 tahun)
-        $reward_all = $this->Pelanggaran_model->get_reward_siswa($nim)->result();
-        $pelanggaran_all = $this->Pelanggaran_model->get_pelanggaran_siswa($nim)->result();
-
-        // Ekstrakurikuler siswa (jika tabel tersedia)
-        $ekskul_list = [];
-        if ($this->db->table_exists('tbl_ekskul_anggota') && $this->db->table_exists('tbl_ekskul')) {
-            $ekskul_list = $this->db->select('e.nama_ekskul, ea.jabatan, ea.nilai_huruf')
-                ->from('tbl_ekskul_anggota ea')
-                ->join('tbl_ekskul e', 'e.id = ea.ekskul_id', 'left')
-                ->where('ea.nim', $nim)
-                ->get()->result();
-        }
-
-        // Catatan bimbingan wali kelas
-        $jurnal_walikelas = [];
-        if ($this->db->table_exists('tbl_jurnal_walikelas')) {
-            $jurnal_walikelas = $this->db->select('j.*, g.guru_namalengkap as penulis')
-                ->from('tbl_jurnal_walikelas j')
-                ->join('tbl_guru g', 'j.guru_id = g.guru_id', 'left')
-                ->where('j.nim', $nim)
-                ->order_by('j.tanggal', 'DESC')
-                ->limit(10)
-                ->get()->result();
-        }
-
         $mapel_list = [
             'pai'   => 'Pendidikan Agama Islam',
             'ppkn'  => 'Pendidikan Pancasila / PPKn',
@@ -565,6 +546,7 @@ class Walikelas extends CI_Controller
         $clusters = [
             'sains' => [
                 'nama'   => 'Sains, Matematika & Kesehatan (STEM)',
+                'short'  => 'Sains & STEM',
                 'keys'   => ['mat', 'mam', 'fis', 'kim', 'bio'],
                 'kuliah' => 'Teknik, Kedokteran, Farmasi, Sains Data, Matematika/Statistika, Bioteknologi',
                 'karir'  => 'Engineer, Tenaga Medis/Kesehatan, Analis Data, Peneliti Sains',
@@ -572,6 +554,7 @@ class Walikelas extends CI_Controller
             ],
             'teknologi' => [
                 'nama'   => 'Teknologi Digital & Kewirausahaan',
+                'short'  => 'Teknologi & Bisnis',
                 'keys'   => ['inf', 'pkwu', 'mat'],
                 'kuliah' => 'Teknik Informatika, Sistem Informasi, Ilmu Komputer, Bisnis Digital',
                 'karir'  => 'Software Developer, IT Specialist, Product Designer, Technopreneur',
@@ -579,6 +562,7 @@ class Walikelas extends CI_Controller
             ],
             'soshum' => [
                 'nama'   => 'Sosial, Ekonomi, Hukum & Humaniora',
+                'short'  => 'Sosial & Ekonomi',
                 'keys'   => ['eko', 'sos', 'geo', 'sji', 'sejm', 'ppkn'],
                 'kuliah' => 'Manajemen, Akuntansi, Ekonomi, Ilmu Hukum, Psikologi, Hubungan Internasional',
                 'karir'  => 'Analis Bisnis, Akuntan, Praktisi Hukum, HRD, Kebijakan Publik',
@@ -586,6 +570,7 @@ class Walikelas extends CI_Controller
             ],
             'bahasa_seni' => [
                 'nama'   => 'Bahasa, Komunikasi & Industri Kreatif',
+                'short'  => 'Bahasa & Seni',
                 'keys'   => ['indo', 'indl', 'ing', 'inglm', 'jer', 'sun', 'seni'],
                 'kuliah' => 'Ilmu Komunikasi, Sastra & Bahasa Asing, Jurnalistik, DKV / Seni Rupa',
                 'karir'  => 'Komunikator Publik, Jurnalis, Penerjemah, Content Creator, Desainer',
@@ -593,6 +578,7 @@ class Walikelas extends CI_Controller
             ],
             'karakter' => [
                 'nama'   => 'Karakter, Kedinasan & Kepemimpinan',
+                'short'  => 'Karakter & Kepemimpinan',
                 'keys'   => ['pai', 'pjok', 'ppkn'],
                 'kuliah' => 'Sekolah Kedinasan, Pendidikan Kepelatihan/Olahraga, Ilmu Pemerintahan',
                 'karir'  => 'Aparatur Kedinasan, Pendidik, Pelatih Olahraga, Pemimpin Organisasi',
@@ -613,6 +599,7 @@ class Walikelas extends CI_Controller
             $cluster_scores[$ck] = [
                 'key'    => $ck,
                 'nama'   => $cinfo['nama'],
+                'short'  => $cinfo['short'],
                 'avg'    => $c_cnt > 0 ? round($c_sum / $c_cnt, 1) : 0,
                 'kuliah' => $cinfo['kuliah'],
                 'karir'  => $cinfo['karir'],
@@ -625,7 +612,6 @@ class Walikelas extends CI_Controller
             return $b['avg'] <=> $a['avg'];
         });
 
-        // Tren semester pertama yang terisi vs semester terakhir yang terisi
         $filled_sems = array_filter($sem_avg, function ($v) {
             return $v > 0;
         });
@@ -633,18 +619,75 @@ class Walikelas extends CI_Controller
         $last_sem_val = !empty($filled_sems) ? end($filled_sems) : 0;
         $trend_delta = (count($filled_sems) >= 2) ? round($last_sem_val - $first_sem_val, 2) : 0;
         $overall_avg = !empty($filled_sems) ? round(array_sum($filled_sems) / count($filled_sems), 2) : 0;
+        $best_cluster = !empty($ranked_clusters) ? reset($ranked_clusters) : null;
+
+        return [
+            'mapel_list'      => $mapel_list,
+            'sem_avg'         => $sem_avg,
+            'sem_cnt'         => $sem_cnt,
+            'filled_sem_cnt'  => count($filled_sems),
+            'overall_avg'     => $overall_avg,
+            'trend_delta'     => $trend_delta,
+            'top_mapels'      => $top_mapels,
+            'cluster_scores'  => $cluster_scores,
+            'ranked_clusters' => $ranked_clusters,
+            'best_cluster'    => ($best_cluster && $best_cluster['avg'] > 0) ? $best_cluster : null,
+        ];
+    }
+
+    public function portofolio_siswa($nim)
+    {
+        $this->load->model('Nilai_model');
+        $this->load->model('Pelanggaran_model');
+
+        $siswa = $this->Pelanggaran_model->get_siswa($nim)->row_array();
+        if (!$siswa) {
+            show_error('Data siswa tidak ditemukan.');
+            return;
+        }
+
+        $nilai_row = $this->Nilai_model->get_nilai_by_user($nim)->row_array();
+        $nilai_arr = is_array($nilai_row) ? $nilai_row : [];
+
+        // Semua reward / prestasi selama di SMAN 4 (tanpa batas 1 tahun)
+        $reward_all = $this->Pelanggaran_model->get_reward_siswa($nim)->result();
+        $pelanggaran_all = $this->Pelanggaran_model->get_pelanggaran_siswa($nim)->result();
+
+        // Ekstrakurikuler siswa (jika tabel tersedia)
+        $ekskul_list = [];
+        if ($this->db->table_exists('tbl_ekskul_anggota') && $this->db->table_exists('tbl_ekskul')) {
+            $ekskul_list = $this->db->select('e.nama_ekskul, ea.jabatan, ea.nilai_huruf')
+                ->from('tbl_ekskul_anggota ea')
+                ->join('tbl_ekskul e', 'e.id = ea.ekskul_id', 'left')
+                ->where('ea.nim', $nim)
+                ->get()->result();
+        }
+
+        // Catatan bimbingan wali kelas
+        $jurnal_walikelas = [];
+        if ($this->db->table_exists('tbl_jurnal_walikelas')) {
+            $jurnal_walikelas = $this->db->select('j.*, g.guru_namalengkap as penulis')
+                ->from('tbl_jurnal_walikelas j')
+                ->join('tbl_guru g', 'j.guru_id = g.guru_id', 'left')
+                ->where('j.nim', $nim)
+                ->order_by('j.tanggal', 'DESC')
+                ->limit(10)
+                ->get()->result();
+        }
+
+        $metrics = $this->_build_portfolio_metrics($nilai_arr);
 
         $data = [
             'siswa'            => $siswa,
-            'mapel_list'       => $mapel_list,
+            'mapel_list'       => $metrics['mapel_list'],
             'nilai_arr'        => $nilai_arr,
-            'sem_avg'          => $sem_avg,
-            'sem_cnt'          => $sem_cnt,
-            'overall_avg'      => $overall_avg,
-            'trend_delta'      => $trend_delta,
-            'top_mapels'       => $top_mapels,
-            'cluster_scores'   => $cluster_scores,
-            'ranked_clusters'  => $ranked_clusters,
+            'sem_avg'          => $metrics['sem_avg'],
+            'sem_cnt'          => $metrics['sem_cnt'],
+            'overall_avg'      => $metrics['overall_avg'],
+            'trend_delta'      => $metrics['trend_delta'],
+            'top_mapels'       => $metrics['top_mapels'],
+            'cluster_scores'   => $metrics['cluster_scores'],
+            'ranked_clusters'  => $metrics['ranked_clusters'],
             'reward_all'       => $reward_all,
             'pelanggaran_all'  => $pelanggaran_all,
             'ekskul_list'      => $ekskul_list,
@@ -723,13 +766,15 @@ class Walikelas extends CI_Controller
 
         $sem = (int) ($semester ?: ($this->input->get('semester') ?: 0));
         if ($sem < 1 || $sem > 6) {
+            $this->load->helper('semester');
+            $is_genap = (get_semester_aktif($this) === 'Genap');
             $rombel_nama = $rombel->rombel_nama ?? '';
             if (strpos($rombel_nama, 'XII') === 0) {
-                $sem = 5;
+                $sem = $is_genap ? 6 : 5;
             } elseif (strpos($rombel_nama, 'XI') === 0) {
-                $sem = 3;
+                $sem = $is_genap ? 4 : 3;
             } else {
-                $sem = 1;
+                $sem = $is_genap ? 2 : 1;
             }
         }
 
@@ -968,15 +1013,226 @@ class Walikelas extends CI_Controller
         if (!$rombel) {
             $this->session->set_flashdata('error', 'Anda belum diset sebagai wali kelas pada tahun ajaran aktif.');
             redirect('home');
+            return;
         }
 
-        // Ambil data siswa di rombel ini beserta riwayatnya
-        $siswa = $this->Siswa_model->get_siswa_by_kelas_with_history($rombel->rombel_id);
+        $wali_guru = !empty($rombel->walikelas_id)
+            ? $this->db->get_where('tbl_guru', ['guru_id' => $rombel->walikelas_id])->row()
+            : null;
+
+        // Ambil seluruh siswa di kelas perwalian
+        $siswa_list = $this->Siswa_model->get_siswa_by_kelas_with_history($rombel->rombel_id);
+        $nims = [];
+        foreach ($siswa_list as $s) {
+            if (!empty($s->nim)) {
+                $nims[] = (string) $s->nim;
+            }
+        }
+
+        // Batch 1: Nilai rapor S1-S6 (tbl_nilai)
+        $nilai_by_nim = [];
+        if (!empty($nims) && $this->db->table_exists('tbl_nilai')) {
+            $nilai_rows = $this->db->where_in('nim', $nims)->get('tbl_nilai')->result_array();
+            foreach ($nilai_rows as $nr) {
+                $nilai_by_nim[(string) $nr['nim']] = $nr;
+            }
+        }
+
+        // Batch 2: Prestasi & Reward seluruh siswa (tbl_reward_siswa + tbl_reward)
+        $reward_by_nim = [];
+        if (!empty($nims) && $this->db->table_exists('tbl_reward_siswa') && $this->db->table_exists('tbl_reward')) {
+            $rw_rows = $this->db->select('rs.*, r.reward_nama, r.reward_point')
+                ->from('tbl_reward_siswa rs')
+                ->join('tbl_reward r', 'r.reward_id = rs.reward_id', 'left')
+                ->where_in('rs.nim', $nims)
+                ->order_by('rs.reward_tgl', 'DESC')
+                ->get()->result();
+            foreach ($rw_rows as $rw) {
+                $reward_by_nim[(string) $rw->nim][] = $rw;
+            }
+        }
+
+        // Batch 3: Pelanggaran seluruh siswa (tbl_pelanggaran_siswa + tbl_pelanggaran)
+        $pelanggaran_by_nim = [];
+        if (!empty($nims) && $this->db->table_exists('tbl_pelanggaran_siswa') && $this->db->table_exists('tbl_pelanggaran')) {
+            $pl_rows = $this->db->select('ps.nim, COUNT(ps.id) as total_kasus, COALESCE(SUM(p.pelanggaran_point), 0) as total_poin')
+                ->from('tbl_pelanggaran_siswa ps')
+                ->join('tbl_pelanggaran p', 'p.pelanggaran_id = ps.pelanggaran_id', 'left')
+                ->where_in('ps.nim', $nims)
+                ->group_by('ps.nim')
+                ->get()->result();
+            foreach ($pl_rows as $pl) {
+                $pelanggaran_by_nim[(string) $pl->nim] = [
+                    'kasus' => (int) $pl->total_kasus,
+                    'poin'  => (int) $pl->total_poin,
+                ];
+            }
+        }
+
+        // Batch 4: Ekstrakurikuler siswa
+        $ekskul_by_nim = [];
+        if (!empty($nims) && $this->db->table_exists('tbl_ekskul_anggota') && $this->db->table_exists('tbl_ekskul')) {
+            $ek_rows = $this->db->select('ea.nim, e.nama_ekskul, ea.jabatan, ea.nilai_huruf')
+                ->from('tbl_ekskul_anggota ea')
+                ->join('tbl_ekskul e', 'e.id = ea.ekskul_id', 'left')
+                ->where_in('ea.nim', $nims)
+                ->get()->result();
+            foreach ($ek_rows as $ek) {
+                $ekskul_by_nim[(string) $ek->nim][] = $ek;
+            }
+        }
+
+        // Batch 5: Catatan pembinaan wali kelas
+        $jurnal_by_nim = [];
+        if (!empty($nims) && $this->db->table_exists('tbl_jurnal_walikelas')) {
+            $jw_rows = $this->db->select('j.*, g.guru_namalengkap as penulis')
+                ->from('tbl_jurnal_walikelas j')
+                ->join('tbl_guru g', 'g.guru_id = j.guru_id', 'left')
+                ->where_in('j.nim', $nims)
+                ->order_by('j.tanggal', 'DESC')
+                ->get()->result();
+            foreach ($jw_rows as $jw) {
+                $jurnal_by_nim[(string) $jw->nim][] = $jw;
+            }
+        }
+
+        // Susun data portofolio setiap siswa + agregat kelas
+        $portofolios = [];
+        $scores_for_rank = [];
+        $class_sem_sums = array_fill(1, 6, 0.0);
+        $class_sem_cnts = array_fill(1, 6, 0);
+        $overall_sum = 0.0;
+        $overall_cnt = 0;
+        $trend_up = 0;
+        $trend_down = 0;
+        $trend_stable = 0;
+        $total_reward_count = 0;
+        $total_reward_points = 0;
+
+        $cluster_dist = [
+            'sains'       => ['label' => 'Sains & STEM', 'nama' => 'Sains, Matematika & Kesehatan (STEM)', 'count' => 0, 'color' => '#2563eb'],
+            'teknologi'   => ['label' => 'Teknologi & Bisnis', 'nama' => 'Teknologi Digital & Kewirausahaan', 'count' => 0, 'color' => '#0ea5e9'],
+            'soshum'      => ['label' => 'Sosial & Ekonomi', 'nama' => 'Sosial, Ekonomi, Hukum & Humaniora', 'count' => 0, 'color' => '#8b5cf6'],
+            'bahasa_seni' => ['label' => 'Bahasa & Seni', 'nama' => 'Bahasa, Komunikasi & Industri Kreatif', 'count' => 0, 'color' => '#f59e0b'],
+            'karakter'    => ['label' => 'Karakter & Kepemimpinan', 'nama' => 'Karakter, Kedinasan & Kepemimpinan', 'count' => 0, 'color' => '#10b981'],
+        ];
+
+        foreach ($siswa_list as $s) {
+            $nim = (string) $s->nim;
+            $nilai_arr = $nilai_by_nim[$nim] ?? [];
+            $metrics = $this->_build_portfolio_metrics($nilai_arr);
+
+            $rewards = $reward_by_nim[$nim] ?? [];
+            $rw_pts = 0;
+            foreach ($rewards as $rw) {
+                $rw_pts += (int) ($rw->reward_point ?? ($rw->point ?? 0));
+            }
+            $total_reward_count += count($rewards);
+            $total_reward_points += $rw_pts;
+
+            $pel = $pelanggaran_by_nim[$nim] ?? ['kasus' => 0, 'poin' => 0];
+            $ekskuls = $ekskul_by_nim[$nim] ?? [];
+            $jurnals = $jurnal_by_nim[$nim] ?? [];
+
+            for ($sem_i = 1; $sem_i <= 6; $sem_i++) {
+                if ($metrics['sem_avg'][$sem_i] > 0) {
+                    $class_sem_sums[$sem_i] += $metrics['sem_avg'][$sem_i];
+                    $class_sem_cnts[$sem_i]++;
+                }
+            }
+
+            if ($metrics['overall_avg'] > 0) {
+                $overall_sum += $metrics['overall_avg'];
+                $overall_cnt++;
+                $scores_for_rank[$nim] = $metrics['overall_avg'];
+            }
+
+            if ($metrics['filled_sem_cnt'] >= 2) {
+                if ($metrics['trend_delta'] > 0) {
+                    $trend_up++;
+                } elseif ($metrics['trend_delta'] < 0) {
+                    $trend_down++;
+                } else {
+                    $trend_stable++;
+                }
+            }
+
+            $best_cl = $metrics['best_cluster'];
+            if ($best_cl && isset($cluster_dist[$best_cl['key']])) {
+                $cluster_dist[$best_cl['key']]['count']++;
+            }
+
+            $portofolios[$nim] = [
+                'siswa'              => $s,
+                'sem_avg'            => $metrics['sem_avg'],
+                'sem_cnt'            => $metrics['sem_cnt'],
+                'filled_sem_cnt'     => $metrics['filled_sem_cnt'],
+                'overall_avg'        => $metrics['overall_avg'],
+                'trend_delta'        => $metrics['trend_delta'],
+                'top_mapels'         => $metrics['top_mapels'],
+                'cluster_scores'     => $metrics['cluster_scores'],
+                'best_cluster'       => $best_cl,
+                'reward_list'        => $rewards,
+                'reward_count'       => count($rewards),
+                'reward_points'      => $rw_pts,
+                'pelanggaran_count'  => $pel['kasus'],
+                'pelanggaran_points' => $pel['poin'],
+                'ekskul_list'        => $ekskuls,
+                'jurnal_list'        => $jurnals,
+                'jurnal_count'       => count($jurnals),
+                'rank_kelas'         => null,
+            ];
+        }
+
+        // Hitung peringkat kelas berdasarkan rata-rata kumulatif S1-S6
+        arsort($scores_for_rank);
+        $pos = 0;
+        $prev = null;
+        $cur_rank = 0;
+        foreach ($scores_for_rank as $r_nim => $r_val) {
+            $pos++;
+            if ($prev === null || $r_val < $prev) {
+                $cur_rank = $pos;
+                $prev = $r_val;
+            }
+            if (isset($portofolios[$r_nim])) {
+                $portofolios[$r_nim]['rank_kelas'] = $cur_rank;
+            }
+        }
+
+        $class_sem_avg = [];
+        for ($sem_i = 1; $sem_i <= 6; $sem_i++) {
+            $class_sem_avg[$sem_i] = $class_sem_cnts[$sem_i] > 0
+                ? round($class_sem_sums[$sem_i] / $class_sem_cnts[$sem_i], 2)
+                : 0;
+        }
+
+        $dominant_cluster = null;
+        foreach ($cluster_dist as $ck => $cd) {
+            if ($cd['count'] > 0 && ($dominant_cluster === null || $cd['count'] > $dominant_cluster['count'])) {
+                $dominant_cluster = $cd + ['key' => $ck];
+            }
+        }
 
         $data = [
-            'title' => 'Portofolio Siswa',
-            'rombel' => $rombel,
-            'siswa' => $siswa
+            'title'       => 'Rekap Portofolio Semua Siswa — ' . ($rombel->rombel_nama ?? ''),
+            'rombel'      => $rombel,
+            'wali_guru'   => $wali_guru,
+            'siswa'       => $siswa_list,
+            'portofolios' => array_values($portofolios),
+            'summary'     => [
+                'total_siswa'         => count($siswa_list),
+                'graded_siswa'        => $overall_cnt,
+                'class_overall_avg'   => $overall_cnt > 0 ? round($overall_sum / $overall_cnt, 2) : 0,
+                'class_sem_avg'       => $class_sem_avg,
+                'trend_up'            => $trend_up,
+                'trend_down'          => $trend_down,
+                'trend_stable'        => $trend_stable,
+                'total_reward_count'  => $total_reward_count,
+                'total_reward_points' => $total_reward_points,
+                'cluster_dist'        => $cluster_dist,
+                'dominant_cluster'    => $dominant_cluster,
+            ],
         ];
 
         $this->load->view('head', $data);
@@ -1094,5 +1350,191 @@ class Walikelas extends CI_Controller
         
         $this->session->set_flashdata('success', 'Data Orang Tua berhasil diperbarui.');
         redirect('walikelas');
+    }
+
+    /**
+     * Upload / perbarui foto header kelas binaan wali kelas (beserta posisi fokus vertikal)
+     */
+    public function upload_header_kelas()
+    {
+        $this->output->set_content_type('application/json');
+
+        $rombel = $this->_get_my_rombel();
+        if (!$rombel) {
+            echo json_encode(['status' => 'error', 'message' => 'Kelas perwalian aktif tidak ditemukan.']);
+            return;
+        }
+
+        $raw_pos = $this->input->post('header_posisi');
+        $pos_int = is_numeric($raw_pos) ? (int) $raw_pos : (int) str_replace('%', '', (string) $raw_pos);
+        if ($pos_int < 0) $pos_int = 0;
+        if ($pos_int > 100) $pos_int = 100;
+        $header_posisi = $pos_int . '%';
+
+        $has_file = isset($_FILES['header_foto']) && is_array($_FILES['header_foto']) && (int) ($_FILES['header_foto']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE;
+
+        // Jika tidak ada file baru, cukup simpan penyesuaian posisi jika foto sudah ada
+        if (!$has_file) {
+            if (empty($rombel->header_foto)) {
+                echo json_encode(['status' => 'error', 'message' => 'Silakan pilih file foto header terlebih dahulu.']);
+                return;
+            }
+            $this->db->where('rombel_id', $rombel->rombel_id)->update('tbl_rombel', [
+                'header_posisi' => $header_posisi,
+            ]);
+            echo json_encode([
+                'status'  => 'success',
+                'message' => 'Posisi foto header kelas berhasil diperbarui.',
+                'url'     => base_url('assets/uploads/header_kelas/' . $rombel->header_foto),
+                'posisi'  => $header_posisi,
+            ]);
+            return;
+        }
+
+        $file = $_FILES['header_foto'];
+        if ((int) $file['error'] !== UPLOAD_ERR_OK) {
+            echo json_encode(['status' => 'error', 'message' => 'Gagal mengunggah file (kode error: ' . (int) $file['error'] . ').']);
+            return;
+        }
+
+        $max_bytes = 5 * 1024 * 1024; // 5 MB
+        if ((int) $file['size'] > $max_bytes) {
+            echo json_encode(['status' => 'error', 'message' => 'Ukuran foto maksimal 5 MB.']);
+            return;
+        }
+
+        $ext = strtolower(pathinfo((string) $file['name'], PATHINFO_EXTENSION));
+        $allowed_ext = ['jpg', 'jpeg', 'png', 'webp'];
+        if (!in_array($ext, $allowed_ext, true)) {
+            echo json_encode(['status' => 'error', 'message' => 'Format file harus JPG, JPEG, PNG, atau WEBP.']);
+            return;
+        }
+
+        $img_info = @getimagesize($file['tmp_name']);
+        if ($img_info === false || empty($img_info['mime'])) {
+            echo json_encode(['status' => 'error', 'message' => 'File yang diunggah bukan gambar yang valid.']);
+            return;
+        }
+
+        $allowed_mimes = ['image/jpeg', 'image/png', 'image/webp'];
+        if (!in_array($img_info['mime'], $allowed_mimes, true)) {
+            echo json_encode(['status' => 'error', 'message' => 'Tipe gambar tidak didukung. Gunakan JPG, PNG, atau WEBP.']);
+            return;
+        }
+
+        $upload_dir = FCPATH . 'assets/uploads/header_kelas/';
+        if (!is_dir($upload_dir)) {
+            @mkdir($upload_dir, 0755, true);
+        }
+        if (!is_dir($upload_dir) || !is_writable($upload_dir)) {
+            echo json_encode(['status' => 'error', 'message' => 'Folder penyimpanan header kelas tidak dapat ditulis.']);
+            return;
+        }
+        if (!file_exists($upload_dir . 'index.html')) {
+            @file_put_contents($upload_dir . 'index.html', '');
+        }
+
+        $save_ext = ($ext === 'jpeg') ? 'jpg' : $ext;
+        $new_filename = 'rombel_' . (int) $rombel->rombel_id . '_' . time() . '_' . substr(md5(uniqid('', true)), 0, 6) . '.' . $save_ext;
+        $dest_path = $upload_dir . $new_filename;
+
+        // Resize halus jika lebar > 1920px agar ringan dimuat (fallback ke move_uploaded_file jika GD tidak tersedia)
+        $saved = false;
+        $src_w = (int) ($img_info[0] ?? 0);
+        $src_h = (int) ($img_info[1] ?? 0);
+        $max_w = 1920;
+
+        if ($src_w > $max_w && $src_h > 0 && function_exists('imagecreatetruecolor')) {
+            $src_img = null;
+            if ($img_info['mime'] === 'image/jpeg' && function_exists('imagecreatefromjpeg')) {
+                $src_img = @imagecreatefromjpeg($file['tmp_name']);
+            } elseif ($img_info['mime'] === 'image/png' && function_exists('imagecreatefrompng')) {
+                $src_img = @imagecreatefrompng($file['tmp_name']);
+            } elseif ($img_info['mime'] === 'image/webp' && function_exists('imagecreatefromwebp')) {
+                $src_img = @imagecreatefromwebp($file['tmp_name']);
+            }
+
+            if ($src_img) {
+                $new_w = $max_w;
+                $new_h = (int) round(($src_h / $src_w) * $new_w);
+                $dst_img = imagecreatetruecolor($new_w, $new_h);
+                if ($img_info['mime'] === 'image/png' || $img_info['mime'] === 'image/webp') {
+                    imagealphablending($dst_img, false);
+                    imagesavealpha($dst_img, true);
+                }
+                imagecopyresampled($dst_img, $src_img, 0, 0, 0, 0, $new_w, $new_h, $src_w, $src_h);
+
+                if ($img_info['mime'] === 'image/jpeg') {
+                    $saved = @imagejpeg($dst_img, $dest_path, 86);
+                } elseif ($img_info['mime'] === 'image/png') {
+                    $saved = @imagepng($dst_img, $dest_path, 6);
+                } elseif ($img_info['mime'] === 'image/webp' && function_exists('imagewebp')) {
+                    $saved = @imagewebp($dst_img, $dest_path, 85);
+                }
+                imagedestroy($src_img);
+                imagedestroy($dst_img);
+            }
+        }
+
+        if (!$saved) {
+            $saved = @move_uploaded_file($file['tmp_name'], $dest_path);
+        }
+
+        if (!$saved || !file_exists($dest_path)) {
+            echo json_encode(['status' => 'error', 'message' => 'Gagal menyimpan file foto header ke server.']);
+            return;
+        }
+
+        // Hapus file lama jika ada
+        if (!empty($rombel->header_foto)) {
+            $old_path = $upload_dir . basename((string) $rombel->header_foto);
+            if (is_file($old_path)) {
+                @unlink($old_path);
+            }
+        }
+
+        $this->db->where('rombel_id', $rombel->rombel_id)->update('tbl_rombel', [
+            'header_foto'   => $new_filename,
+            'header_posisi' => $header_posisi,
+        ]);
+
+        echo json_encode([
+            'status'   => 'success',
+            'message'  => 'Foto header kelas berhasil disimpan!',
+            'url'      => base_url('assets/uploads/header_kelas/' . $new_filename),
+            'posisi'   => $header_posisi,
+            'filename' => $new_filename,
+        ]);
+    }
+
+    /**
+     * Hapus foto header kelas dan kembalikan ke tampilan gradien default
+     */
+    public function hapus_header_kelas()
+    {
+        $this->output->set_content_type('application/json');
+
+        $rombel = $this->_get_my_rombel();
+        if (!$rombel) {
+            echo json_encode(['status' => 'error', 'message' => 'Kelas perwalian aktif tidak ditemukan.']);
+            return;
+        }
+
+        if (!empty($rombel->header_foto)) {
+            $old_path = FCPATH . 'assets/uploads/header_kelas/' . basename((string) $rombel->header_foto);
+            if (is_file($old_path)) {
+                @unlink($old_path);
+            }
+        }
+
+        $this->db->where('rombel_id', $rombel->rombel_id)->update('tbl_rombel', [
+            'header_foto'   => null,
+            'header_posisi' => '50%',
+        ]);
+
+        echo json_encode([
+            'status'  => 'success',
+            'message' => 'Foto header kelas berhasil dihapus dan dikembalikan ke tema default.',
+        ]);
     }
 }

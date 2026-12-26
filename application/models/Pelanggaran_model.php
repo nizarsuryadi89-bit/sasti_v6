@@ -2,6 +2,59 @@
 defined('BASEPATH') OR exit('No direct script access allowed');
 
 class Pelanggaran_model extends CI_Model {
+    private static $_schema_checked = false;
+    private static $_has_semester_col = null;
+
+    public function __construct() {
+        parent::__construct();
+        $this->load->helper('semester');
+        $this->ensure_semester_schema();
+    }
+
+    /**
+     * Memastikan kolom semester tersedia di tbl_pelanggaran_siswa.
+     * Semua data historis lama otomatis bertanda 'Ganjil' (history utuh, tidak dihapus).
+     */
+    public function ensure_semester_schema() {
+        if (self::$_schema_checked) {
+            return;
+        }
+        self::$_schema_checked = true;
+
+        if (!$this->db->table_exists('tbl_pelanggaran_siswa')) {
+            self::$_has_semester_col = false;
+            return;
+        }
+
+        $col_q = @$this->db->query("SHOW COLUMNS FROM `tbl_pelanggaran_siswa` LIKE 'semester'");
+        if (!$col_q || $col_q->num_rows() === 0) {
+            $this->db->query("ALTER TABLE tbl_pelanggaran_siswa ADD COLUMN semester VARCHAR(10) NOT NULL DEFAULT 'Ganjil' AFTER pelanggaran_tgl");
+            @$this->db->query("ALTER TABLE tbl_pelanggaran_siswa ADD INDEX idx_pelanggaran_siswa_sem (nim, semester, pelanggaran_tgl)");
+            $col_q = @$this->db->query("SHOW COLUMNS FROM `tbl_pelanggaran_siswa` LIKE 'semester'");
+        }
+        self::$_has_semester_col = ($col_q && $col_q->num_rows() > 0);
+    }
+
+    public function has_semester_column() {
+        if (self::$_has_semester_col === null) {
+            $this->ensure_semester_schema();
+        }
+        return (bool) self::$_has_semester_col;
+    }
+
+    private function _apply_semester_filter($alias, $semester = 'active') {
+        if ($semester === 'all' || $semester === null || $semester === '') {
+            return;
+        }
+        if (!$this->has_semester_column()) {
+            return;
+        }
+        $target = ($semester === 'active')
+            ? get_semester_aktif($this)
+            : normalize_semester_name($semester, get_semester_aktif($this));
+        $col = ($alias !== '') ? ($alias . '.semester') : 'semester';
+        $this->db->where($col, $target);
+    }
     
     public function get_all_pelanggaran(){
         return $this->db->get('tbl_pelanggaran');
@@ -57,22 +110,23 @@ class Pelanggaran_model extends CI_Model {
         return $this->db->get('tbl_pelanggaran_siswa b');
     }
 
-    public function get_pelanggaran_siswa($siswa, $tanggal = null) {
+    public function get_pelanggaran_siswa($siswa, $tanggal = null, $semester = 'all') {
         $this->db->select('b.*, c.pelanggaran_nama, COALESCE(b.pelanggaran_point, c.pelanggaran_point) as pelanggaran_point, a.nama as siswa_nama');
         // Join tabel terkait
         $this->db->where('a.nim', $siswa);
         $this->db->join('tbl_siswa a', 'a.nim = b.nim');
         $this->db->join('tbl_pelanggaran c', 'c.pelanggaran_id = b.pelanggaran_id');
 
-         if ($tanggal !== null) {
+        if ($tanggal !== null) {
             $this->db->like('b.pelanggaran_tgl', $tanggal); // contoh: '2025-06'
         }
+        $this->_apply_semester_filter('b', $semester);
 
         // Ambil data dari tabel utama
         return $this->db->get('tbl_pelanggaran_siswa b');
     }
 
-    public function get_pelanggaran_siswa_period($siswa, $start_date, $end_date) {
+    public function get_pelanggaran_siswa_period($siswa, $start_date, $end_date, $semester = 'all') {
         $this->db->select('b.*, c.pelanggaran_nama, COALESCE(b.pelanggaran_point, c.pelanggaran_point) as pelanggaran_point, a.nama as siswa_nama, d.guru_namalengkap');
         // Join tabel terkait
         $this->db->where('a.nim', $siswa);
@@ -87,6 +141,7 @@ class Pelanggaran_model extends CI_Model {
         if (!empty($end_date)) {
             $this->db->where('b.pelanggaran_tgl <=', $end_date);
         }
+        $this->_apply_semester_filter('b', $semester);
         
         // Urutkan berdasarkan tanggal terbaru
         $this->db->order_by('b.pelanggaran_tgl', 'DESC');
@@ -365,8 +420,8 @@ class Pelanggaran_model extends CI_Model {
         return $query->row();
     }
 
-    // Mendapatkan jenis pelanggaran paling sering dilakukan pada periode tertentu
-    public function get_top_pelanggaran_types($startDate = null, $endDate = null, $rombelId = null, $limit = 10) {
+    // Mendapatkan jenis pelanggaran paling sering dilakukan pada periode & semester tertentu
+    public function get_top_pelanggaran_types($startDate = null, $endDate = null, $rombelId = null, $limit = 10, $semester = 'active') {
         $this->db->select('c.pelanggaran_nama, COUNT(b.id) as jumlah');
         $this->db->from('tbl_pelanggaran_siswa b');
         $this->db->join('tbl_pelanggaran c', 'c.pelanggaran_id = b.pelanggaran_id');
@@ -381,6 +436,7 @@ class Pelanggaran_model extends CI_Model {
         if (!empty($rombelId)) {
             $this->db->where('a.rombel_id', $rombelId);
         }
+        $this->_apply_semester_filter('b', $semester);
         
         $this->db->group_by('b.pelanggaran_id');
         $this->db->order_by('jumlah', 'DESC');
@@ -390,8 +446,8 @@ class Pelanggaran_model extends CI_Model {
         return $this->db->get();
     }
 
-    // Rekap pelanggaran per siswa berdasarkan periode tanggal (opsional filter kelas)
-    public function get_rekap_pelanggaran_period($startDate = null, $endDate = null, $kelas = null, $limit = null) {
+    // Rekap pelanggaran per siswa berdasarkan periode tanggal & semester (default semester aktif: mulai 0 di semester baru)
+    public function get_rekap_pelanggaran_period($startDate = null, $endDate = null, $kelas = null, $limit = null, $semester = 'active') {
         $this->db->select('c.*, b.pelanggaran_tgl, a.nim, a.nama, a.foto, b2.rombel_nama, SUM(COALESCE(b.pelanggaran_point, c.pelanggaran_point)) as total_point');
         $this->db->from('tbl_pelanggaran_siswa b');
         $this->db->join('tbl_siswa a', 'a.nim = b.nim');
@@ -407,6 +463,7 @@ class Pelanggaran_model extends CI_Model {
         if (!empty($endDate)) {
             $this->db->where('b.pelanggaran_tgl <=', $endDate);
         }
+        $this->_apply_semester_filter('b', $semester);
         $this->db->group_by('a.nim');
         $this->db->order_by('total_point', 'DESC');
         if ($limit !== null) {
@@ -471,9 +528,10 @@ class Pelanggaran_model extends CI_Model {
             return false;
         }
     }
-    public function count_violation_repetition($nim, $pelanggaran_id) {
+    public function count_violation_repetition($nim, $pelanggaran_id, $semester = 'active') {
         $this->db->where('nim', $nim);
         $this->db->where('pelanggaran_id', $pelanggaran_id);
+        $this->_apply_semester_filter('', $semester);
         return $this->db->count_all_results('tbl_pelanggaran_siswa');
     }
 
@@ -497,6 +555,9 @@ class Pelanggaran_model extends CI_Model {
     }
 
     function insert_pelanggaran_siswa($data) {
+        if ($this->db->field_exists('semester', 'tbl_pelanggaran_siswa') && empty($data['semester'])) {
+            $data['semester'] = get_semester_aktif($this);
+        }
         return $this->db->insert('tbl_pelanggaran_siswa', $data);
     }
 
@@ -515,7 +576,7 @@ class Pelanggaran_model extends CI_Model {
         return $this->db->get();
     }
 
-public function get_rekap_pelanggaran($tahun = null) {
+    public function get_rekap_pelanggaran($tahun = null, $semester = 'active') {
         $active = $this->db->get_where('tbl_tahunajaran', ['status' => 'aktif'])->row();
 
         $this->db->select('c.*,b.pelanggaran_tgl, a.nim, a.nama, b2.rombel_nama, SUM(IF(b.pelanggaran_point > 0, b.pelanggaran_point, c.pelanggaran_point)) as total_point');
@@ -541,13 +602,14 @@ public function get_rekap_pelanggaran($tahun = null) {
                 $this->db->like('b.pelanggaran_tgl', $tahun_dipilih, 'after');
             }
         }
+        $this->_apply_semester_filter('b', $semester);
         $this->db->group_by('a.nim');
         $this->db->having('total_point >', 0);
         $this->db->order_by('total_point', 'DESC');
         return $this->db->get();
     }
 
-    public function get_rekap_pelanggaran_by_kelas($kelas, $tahun = null) {
+    public function get_rekap_pelanggaran_by_kelas($kelas, $tahun = null, $semester = 'active') {
         // Ambil tahun ajaran aktif dulu sebelum build query utama
         $active = $this->db->get_where('tbl_tahunajaran', ['status' => 'aktif'])->row();
 
@@ -575,6 +637,7 @@ public function get_rekap_pelanggaran($tahun = null) {
                 $this->db->like('b.pelanggaran_tgl', $tahun_dipilih, 'after');
             }
         }
+        $this->_apply_semester_filter('b', $semester);
 
         $this->db->group_by('a.nim');
         $this->db->having('total_point >', 0);

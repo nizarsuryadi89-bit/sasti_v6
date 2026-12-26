@@ -75,6 +75,18 @@ class Sekolah_model extends CI_Model
                 )
             ));
         }
+
+        // Pengaturan Semester Aktif terpusat (Ganjil / Genap)
+        if (!$this->db->field_exists('semester_aktif', 'tbl_sekolah')) {
+            $this->load->dbforge();
+            $this->dbforge->add_column('tbl_sekolah', array(
+                'semester_aktif' => array(
+                    'type' => 'VARCHAR',
+                    'constraint' => 15,
+                    'null' => TRUE
+                )
+            ));
+        }
     }
 
     private function ensure_table_exists()

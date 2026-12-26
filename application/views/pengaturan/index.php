@@ -637,13 +637,42 @@ $system_info = isset($system_info) ? $system_info : [];
                         </div>
                     </div>
 
-                    <!-- Quick Switch Tahun Ajaran -->
+                    <!-- Quick Switch Tahun Ajaran & Semester Aktif -->
+                    <?php
+                    $this->load->helper('semester');
+                    $semester_aktif_sekarang = get_semester_aktif($this);
+                    ?>
                     <div class="erp-section-card">
-                        <div class="erp-section-header">
-                            <h5 class="fw-bold text-dark mb-0"><i class="bi bi-calendar-event me-2 text-primary"></i> Tahun Ajaran</h5>
+                        <div class="erp-section-header d-flex justify-content-between align-items-center">
+                            <h5 class="fw-bold text-dark mb-0"><i class="bi bi-calendar-event me-2 text-primary"></i> Tahun Ajaran &amp; Semester</h5>
+                            <span class="badge bg-primary bg-opacity-10 text-primary rounded-pill px-3">Semester <?= htmlspecialchars($semester_aktif_sekarang) ?></span>
                         </div>
                         <div class="card-body p-4">
-                            <p class="small text-muted mb-3">Tahun ajaran aktif saat ini menentukan kalender akademik dan rombel yang sedang berjalan.</p>
+                            <!-- Switch Semester Aktif (Ganjil / Genap) -->
+                            <div class="p-3 rounded-3 border bg-light mb-3">
+                                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                                    <div>
+                                        <div class="fw-bold text-dark small"><i class="bi bi-layers-half text-primary me-1"></i> Semester Aktif Berjalan</div>
+                                        <div class="text-muted" style="font-size: 0.75rem;">Memisahkan input nilai mapel, absensi mapel, dan default cetak raport (PSAS/PSAT).</div>
+                                    </div>
+                                    <div class="btn-group btn-group-sm" role="group">
+                                        <a href="<?= base_url('pengaturan/set_semester_aktif/Ganjil?ref=sekolah') ?>"
+                                           class="btn <?= $semester_aktif_sekarang === 'Ganjil' ? 'btn-primary fw-bold' : 'btn-outline-primary bg-white' ?> px-3">
+                                            <?= $semester_aktif_sekarang === 'Ganjil' ? '<i class="bi bi-check-circle-fill me-1"></i>' : '' ?>Ganjil
+                                        </a>
+                                        <a href="<?= base_url('pengaturan/set_semester_aktif/Genap?ref=sekolah') ?>"
+                                           class="btn <?= $semester_aktif_sekarang === 'Genap' ? 'btn-success fw-bold' : 'btn-outline-success bg-white' ?> px-3">
+                                            <?= $semester_aktif_sekarang === 'Genap' ? '<i class="bi bi-check-circle-fill me-1"></i>' : '' ?>Genap
+                                        </a>
+                                    </div>
+                                </div>
+                                <div class="small text-muted" style="font-size: 0.72rem;">
+                                    <i class="bi bi-info-circle text-info me-1"></i>
+                                    Untuk berganti dari Ganjil ke Genap pada TA yang sama, cukup klik <strong>Genap</strong> di atas tanpa membuat Tahun Ajaran baru agar seluruh rombel &amp; jadwal tetap utuh.
+                                </div>
+                            </div>
+
+                            <p class="small text-muted mb-2">Tahun ajaran aktif saat ini menentukan kalender akademik dan rombel yang sedang berjalan.</p>
                             <div class="list-group list-group-flush rounded-3 border">
                                 <?php foreach($tahun_ajaran as $ta): ?>
                                     <div class="list-group-item d-flex justify-content-between align-items-center py-2 px-3 <?= $ta->status == 'aktif' ? 'bg-success bg-opacity-10 border-success' : '' ?>">

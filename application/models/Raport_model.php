@@ -196,7 +196,10 @@ class Raport_model extends CI_Model {
             return null;
         }
 
-        if ((int) date('n') >= 7) {
+        $this->load->helper('semester');
+        $sem_aktif = get_semester_aktif($this);
+
+        if ($sem_aktif === 'Ganjil') {
             $tahun_sebelumnya = $this->db
                 ->where('tahun_id <', (int) $tahun_aktif->tahun_id)
                 ->order_by('tahun_id', 'DESC')
@@ -566,8 +569,13 @@ class Raport_model extends CI_Model {
     /**
      * Status kelengkapan pengisian nilai dari guru pengampu di sebuah rombel
      */
-    public function get_status_pengisian_mapel($rombel_id)
+    public function get_status_pengisian_mapel($rombel_id, $tipe_ujian = null)
     {
+        $this->load->helper('semester');
+        $this->load->model('Nilai_mapel_model');
+        $tipe = strtolower((string) ($tipe_ujian ?: get_default_tipe_ujian($this)));
+        $target_sem = ($tipe === 'psat') ? 'Genap' : 'Ganjil';
+
         $this->load->model('Siswa_model');
         $siswa_query = $this->Siswa_model->get_siswa_by_kelas_with_history($rombel_id);
         $total_siswa = count($siswa_query);
@@ -578,12 +586,15 @@ class Raport_model extends CI_Model {
         foreach ($jadwal_list as $j) {
             $jids = !empty($j->all_jadwal_ids) ? $j->all_jadwal_ids : [$j->id];
 
-            // Cek jumlah siswa yang sudah dinilai di tbl_nilai_mapel untuk jadwal-jadwal mapel ini
+            // Cek jumlah siswa yang sudah dinilai di tbl_nilai_mapel untuk jadwal-jadwal mapel ini pada semester terkait
             $this->db->select('COUNT(DISTINCT siswa_nim) as total_dinilai,
                 SUM(CASE WHEN (uas > 0 OR uts > 0) THEN 1 ELSE 0 END) as total_ujian,
                 SUM(CASE WHEN (tugas1 > 0 OR tugas2 > 0 OR uh1 > 0) THEN 1 ELSE 0 END) as total_harian');
             $this->db->from('tbl_nilai_mapel');
             $this->db->where_in('jadwal_id', $jids);
+            if ($this->db->field_exists('semester', 'tbl_nilai_mapel')) {
+                $this->db->where('semester', $target_sem);
+            }
             $stat = $this->db->get()->row();
 
             $dinilai = $stat ? (int)$stat->total_dinilai : 0;
@@ -785,9 +796,15 @@ class Raport_model extends CI_Model {
         }
         $all_jadwal_ids = array_unique($all_jadwal_ids);
 
+        $this->load->model('Nilai_mapel_model');
+        $target_sem = (strtolower((string) $tipe_ujian) === 'psat') ? 'Genap' : 'Ganjil';
+
         $nilai_matrix = []; // [nim][subject_j_id] => row
         if (!empty($all_jadwal_ids)) {
             $this->db->where_in('jadwal_id', $all_jadwal_ids);
+            if ($this->db->field_exists('semester', 'tbl_nilai_mapel')) {
+                $this->db->where('semester', $target_sem);
+            }
             $nilai_all = $this->db->get('tbl_nilai_mapel')->result_array();
 
             foreach ($nilai_all as $n) {
@@ -912,6 +929,9 @@ class Raport_model extends CI_Model {
         $sekolah = $this->db->get('tbl_sekolah')->row();
         $tahun_aktif = $this->get_tahun_aktif();
 
+        $this->load->model(['Nilai_mapel_model', 'Absensi_mapel_model']);
+        $target_sem = (strtolower((string) $tipe_ujian) === 'psat') ? 'Genap' : 'Ganjil';
+
         $jadwal_list = $this->get_jadwal_rombel($rombel_id);
         $mapel_raport = [];
         $total_na = 0;
@@ -921,6 +941,9 @@ class Raport_model extends CI_Model {
             $jids = !empty($j->all_jadwal_ids) ? $j->all_jadwal_ids : [$j->id];
             $this->db->where_in('jadwal_id', $jids);
             $this->db->where('siswa_nim', $nim);
+            if ($this->db->field_exists('semester', 'tbl_nilai_mapel')) {
+                $this->db->where('semester', $target_sem);
+            }
             $nilai_rows = $this->db->get('tbl_nilai_mapel')->result_array() ?: [];
 
             $nilai_row = [];
@@ -979,10 +1002,13 @@ class Raport_model extends CI_Model {
             $izin = (int)$catatan->izin;
             $alpa = (int)$catatan->alpa;
         } else {
-            // Kalkulasi dari tbl_absensi_mapel
+            // Kalkulasi dari tbl_absensi_mapel sesuai semester
             $this->db->select('status, COUNT(*) as jml');
             $this->db->where('siswa_nim', $nim);
             $this->db->where('rombel_id', $rombel_id);
+            if ($this->db->field_exists('semester', 'tbl_absensi_mapel')) {
+                $this->db->where('semester', $target_sem);
+            }
             $this->db->where_in('status', ['Sakit', 'Izin', 'Alpa']);
             $this->db->group_by('status');
             $absen_q = $this->db->get('tbl_absensi_mapel')->result();
@@ -1091,10 +1117,15 @@ class Raport_model extends CI_Model {
             }
         }
 
-        // 4. Ambil absensi mapel seluruh siswa di rombel ini sekaligus
+        // 4. Ambil absensi mapel seluruh siswa di rombel ini sekaligus sesuai semester
+        $this->load->model('Absensi_mapel_model');
+        $target_sem_massal = ($tipe_ujian === 'psat') ? 'Genap' : 'Ganjil';
         $absen_map = []; // [nim]['sakit'|'izin'|'alpa'] => jml
         $this->db->select('siswa_nim, status, COUNT(*) as jml');
         $this->db->where('rombel_id', $rombel_id);
+        if ($this->db->field_exists('semester', 'tbl_absensi_mapel')) {
+            $this->db->where('semester', $target_sem_massal);
+        }
         $this->db->where_in('status', ['Sakit', 'Izin', 'Alpa']);
         $this->db->group_by(['siswa_nim', 'status']);
         $ab_rows = $this->db->get('tbl_absensi_mapel')->result();

@@ -109,7 +109,12 @@ error_reporting(0);
 
 <div class="container-fluid py-4">
     <?php
-    $actions = '<a href="' . base_url('akademik/export_rekap_excel/' . $info['id']) . '" target="_blank" class="btn btn-light shadow-sm fw-bold text-success">
+    $semester_selected = isset($semester_selected) ? $semester_selected : ($info['semester'] ?? 'Ganjil');
+    $actions = '<div class="btn-group btn-group-sm shadow-sm rounded-pill overflow-hidden me-1">
+        <a href="' . base_url('akademik/rekap_absen/' . $info['id'] . '?semester=Ganjil') . '" class="btn ' . ($semester_selected === 'Ganjil' ? 'btn-warning text-dark fw-bold' : 'btn-outline-light') . ' px-3">Ganjil</a>
+        <a href="' . base_url('akademik/rekap_absen/' . $info['id'] . '?semester=Genap') . '" class="btn ' . ($semester_selected === 'Genap' ? 'btn-success text-white fw-bold' : 'btn-outline-light') . ' px-3">Genap</a>
+    </div>
+    <a href="' . base_url('akademik/export_rekap_excel/' . $info['id'] . '?semester=' . urlencode($semester_selected)) . '" target="_blank" class="btn btn-light shadow-sm fw-bold text-success">
         <i class="bi bi-file-earmark-excel"></i> Excel
     </a>
     <button onclick="window.print()" class="btn btn-light shadow-sm fw-bold text-primary">
@@ -120,7 +125,7 @@ error_reporting(0);
     </a>';
 
     $this->load->view('components/header', [
-        'title' => 'Rekap Absensi',
+        'title' => 'Rekap Absensi (Semester ' . htmlspecialchars($semester_selected) . ')',
         'subtitle' => htmlspecialchars($info['mapel'] . ' - ' . $info['rombel']) . ' | Guru: ' . htmlspecialchars($info['guru']),
         'actions' => $actions
     ]);

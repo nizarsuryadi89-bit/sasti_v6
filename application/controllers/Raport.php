@@ -159,17 +159,19 @@ class Raport extends CI_Controller
 
         $rombel_id = $rombel_selected->rombel_id;
 
-        // Tipe Ujian (Default: PSAS / Ganjil atau dari URL ?tipe=psas/psat)
-        $tipe_ujian = strtolower($this->input->get('tipe') ?: 'psas');
+        // Tipe Ujian (Otomatis sesuai Semester Aktif: PSAS untuk Ganjil, PSAT untuk Genap, atau dari URL ?tipe=psas/psat)
+        $this->load->helper('semester');
+        $default_tipe = get_default_tipe_ujian($this);
+        $tipe_ujian = strtolower($this->input->get('tipe') ?: $default_tipe);
         if (!in_array($tipe_ujian, ['psas', 'psat'])) {
-            $tipe_ujian = 'psas';
+            $tipe_ujian = $default_tipe;
         }
 
         // Tab aktif (status_guru, leger, siswa)
         $active_tab = $this->input->get('tab') ?: 'leger';
 
         // 1. Data Status Pengisian Nilai Guru Mapel
-        $status_mapel = $this->Raport_model->get_status_pengisian_mapel($rombel_id);
+        $status_mapel = $this->Raport_model->get_status_pengisian_mapel($rombel_id, $tipe_ujian);
         $total_mapel = count($status_mapel);
         $mapel_lengkap = 0;
         $mapel_sebagian = 0;
@@ -222,9 +224,10 @@ class Raport extends CI_Controller
      */
     public function ajax_detail_nilai_siswa()
     {
+        $this->load->helper('semester');
         $nim = $this->input->post('nim') ?: $this->input->get('nim');
         $rombel_id = $this->input->post('rombel_id') ?: $this->input->get('rombel_id');
-        $tipe_ujian = strtolower($this->input->post('tipe_ujian') ?: $this->input->get('tipe_ujian') ?: 'psas');
+        $tipe_ujian = strtolower($this->input->post('tipe_ujian') ?: $this->input->get('tipe_ujian') ?: get_default_tipe_ujian($this));
 
         if (empty($nim) || empty($rombel_id)) {
             $this->output->set_content_type('application/json')->set_output(json_encode([
@@ -254,8 +257,10 @@ class Raport extends CI_Controller
      */
     public function ajax_get_catatan_siswa()
     {
+        $this->load->helper('semester');
         $nim = $this->input->get('nim');
-        $tipe_ujian = strtolower($this->input->get('tipe_ujian') ?: 'psas');
+        $tipe_ujian = strtolower($this->input->get('tipe_ujian') ?: get_default_tipe_ujian($this));
+        $target_sem = ($tipe_ujian === 'psat') ? 'Genap' : 'Ganjil';
         $tahun_aktif = $this->Raport_model->get_tahun_aktif();
         $tahun_id = $tahun_aktif ? $tahun_aktif->tahun_id : 0;
 
@@ -268,7 +273,8 @@ class Raport extends CI_Controller
 
         // Jika belum ada catatan, siapkan default
         if (!$catatan) {
-            // Hitung absensi otomatis dari tbl_absensi_mapel
+            // Hitung absensi otomatis dari tbl_absensi_mapel sesuai semester
+            $this->load->model('Absensi_mapel_model');
             $sakit = 0; $izin = 0; $alpa = 0;
             $siswa_rombel_id = is_array($siswa) ? ($siswa['rombel_id'] ?? null) : ($siswa->rombel_id ?? null);
             $siswa_catatan = is_array($siswa) ? ($siswa['catatan_walikelas'] ?? '') : ($siswa->catatan_walikelas ?? '');
@@ -276,6 +282,9 @@ class Raport extends CI_Controller
                 $this->db->select('status, COUNT(*) as jml');
                 $this->db->where('siswa_nim', $nim);
                 $this->db->where('rombel_id', $siswa_rombel_id);
+                if ($this->db->field_exists('semester', 'tbl_absensi_mapel')) {
+                    $this->db->where('semester', $target_sem);
+                }
                 $this->db->where_in('status', ['Sakit', 'Izin', 'Alpa']);
                 $this->db->group_by('status');
                 $absen_q = $this->db->get('tbl_absensi_mapel')->result();

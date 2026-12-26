@@ -121,7 +121,12 @@ class Ekonseling extends CI_Controller {
 
         $data['total_kasus'] = $data['total_kasus_aktif'] + $data['total_kasus_selesai'];
 
-        // 3. Siswa Prioritas Bimbingan (Watchlist) - Highest Violation Points
+        // 3. Siswa Prioritas Bimbingan (Watchlist) - Highest Violation Points (Semester Aktif)
+        $this->load->helper('semester');
+        $this->load->model('Pelanggaran_model');
+        $ek_sem_aktif = get_semester_aktif($this);
+        $ek_has_sem = $this->Pelanggaran_model->has_semester_column();
+
         $this->db->select("s.nim, s.nama, s.foto, r.rombel_nama, 
             COALESCE(SUM(COALESCE(ps.pelanggaran_point, p.pelanggaran_point)), 0) as total_pelanggaran_poin,
             (SELECT COALESCE(SUM(r2.reward_point), 0) FROM tbl_reward_siswa rs JOIN tbl_reward r2 ON rs.reward_id = r2.reward_id WHERE rs.nim = s.nim) as total_reward_poin,
@@ -134,6 +139,9 @@ class Ekonseling extends CI_Controller {
         $this->db->join('tbl_pelanggaran p', 'ps.pelanggaran_id = p.pelanggaran_id', 'left');
         $this->db->where('s.status', '1');
         $this->db->where('s.rombel_id >', 0);
+        if ($ek_has_sem) {
+            $this->db->where('ps.semester', $ek_sem_aktif);
+        }
         if ($tahun_aktif_id > 0) {
             $this->db->where('r.tahun_id', $tahun_aktif_id);
         }
@@ -201,6 +209,9 @@ class Ekonseling extends CI_Controller {
         $this->db->select("DATE_FORMAT(pelanggaran_tgl, '%Y-%m') as ym, COUNT(id) as total");
         if (!empty($binaan_nims) && $level !== 'administrator') {
             $this->db->where_in('nim', $binaan_nims);
+        }
+        if ($ek_has_sem) {
+            $this->db->where('semester', $ek_sem_aktif);
         }
         $this->db->where('pelanggaran_tgl >=', $start_6mo);
         $this->db->group_by("DATE_FORMAT(pelanggaran_tgl, '%Y-%m')");
@@ -393,9 +404,16 @@ class Ekonseling extends CI_Controller {
         $tahun_aktif = $this->db->get_where('tbl_tahunajaran', ['status' => 'aktif'])->row();
         $tahun_aktif_id = $tahun_aktif ? (int) $tahun_aktif->tahun_id : 0;
 
+        $this->load->helper('semester');
+        $this->load->model('Pelanggaran_model');
+        $sb_sem_cond = '';
+        if ($this->Pelanggaran_model->has_semester_column()) {
+            $sb_sem_cond = ' AND ps.semester = ' . $this->db->escape(get_semester_aktif($this));
+        }
+
         if ($level === 'administrator') {
             $this->db->select("s.*, r.rombel_nama,
-                (SELECT COALESCE(SUM(COALESCE(ps.pelanggaran_point, p.pelanggaran_point)), 0) FROM tbl_pelanggaran_siswa ps JOIN tbl_pelanggaran p ON ps.pelanggaran_id = p.pelanggaran_id WHERE ps.nim = s.nim) as total_poin_pelanggaran,
+                (SELECT COALESCE(SUM(COALESCE(ps.pelanggaran_point, p.pelanggaran_point)), 0) FROM tbl_pelanggaran_siswa ps JOIN tbl_pelanggaran p ON ps.pelanggaran_id = p.pelanggaran_id WHERE ps.nim = s.nim{$sb_sem_cond}) as total_poin_pelanggaran,
                 (SELECT COALESCE(SUM(r2.reward_point), 0) FROM tbl_reward_siswa rs JOIN tbl_reward r2 ON rs.reward_id = r2.reward_id WHERE rs.nim = s.nim) as total_poin_reward");
             $this->db->from('tbl_siswa s');
             $this->db->join('tbl_rombel r', 's.rombel_id = r.rombel_id', 'inner');
@@ -409,7 +427,7 @@ class Ekonseling extends CI_Controller {
             $siswa = $this->db->get()->result();
         } else {
             $this->db->select("s.*, r.rombel_nama,
-                (SELECT COALESCE(SUM(COALESCE(ps.pelanggaran_point, p.pelanggaran_point)), 0) FROM tbl_pelanggaran_siswa ps JOIN tbl_pelanggaran p ON ps.pelanggaran_id = p.pelanggaran_id WHERE ps.nim = s.nim) as total_poin_pelanggaran,
+                (SELECT COALESCE(SUM(COALESCE(ps.pelanggaran_point, p.pelanggaran_point)), 0) FROM tbl_pelanggaran_siswa ps JOIN tbl_pelanggaran p ON ps.pelanggaran_id = p.pelanggaran_id WHERE ps.nim = s.nim{$sb_sem_cond}) as total_poin_pelanggaran,
                 (SELECT COALESCE(SUM(r2.reward_point), 0) FROM tbl_reward_siswa rs JOIN tbl_reward r2 ON rs.reward_id = r2.reward_id WHERE rs.nim = s.nim) as total_poin_reward");
             $this->db->from('tbl_siswa s');
             $this->db->join('tbl_rombel r', 's.rombel_id = r.rombel_id', 'inner');

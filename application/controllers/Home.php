@@ -347,7 +347,16 @@ class Home extends CI_Controller
         $start_date = $data['start_date'];
         $end_date = $data['end_date'];
 
-		$data['jumlah_pelanggaran_siswa'] = $this->db->where('pelanggaran_tgl >=', $start_date)->where('pelanggaran_tgl <=', $end_date)->count_all_results('tbl_pelanggaran_siswa');
+        $this->load->helper('semester');
+        $sem_aktif = get_semester_aktif($this);
+        $has_pel_sem = $this->Pelanggaran_model->has_semester_column();
+        $data['semester_aktif'] = $sem_aktif;
+
+		$this->db->where('pelanggaran_tgl >=', $start_date)->where('pelanggaran_tgl <=', $end_date);
+        if ($has_pel_sem) {
+            $this->db->where('semester', $sem_aktif);
+        }
+		$data['jumlah_pelanggaran_siswa'] = $this->db->count_all_results('tbl_pelanggaran_siswa');
 		$data['jumlah_reward_siswa'] = $this->db->where('reward_tgl >=', $start_date)->where('reward_tgl <=', $end_date)->count_all_results('tbl_reward_siswa');
         
         $this->db->join('tbl_rombel', 'tbl_rombel.rombel_id = tbl_siswa.rombel_id', 'left');
@@ -372,8 +381,12 @@ class Home extends CI_Controller
         $data['top_class_reward'] = $this->Pelanggaran_kelas_model->get_rank_kelas('reward')->result();
         $data['top_class_pelanggaran'] = $this->Pelanggaran_kelas_model->get_rank_kelas('pelanggaran')->result();
 
-		// Optimized Chart Data (Admin) - Single query for all months
-		$p_stats = $this->db->select('MONTH(pelanggaran_tgl) as m, COUNT(*) as c')->where('pelanggaran_tgl >=', $start_date)->where('pelanggaran_tgl <=', $end_date)->group_by('m')->get('tbl_pelanggaran_siswa')->result_array();
+		// Optimized Chart Data (Admin) - Single query for all months (Pelanggaran mengikuti semester aktif agar reset 0 di semester baru, history tetap utuh)
+		$this->db->select('MONTH(pelanggaran_tgl) as m, COUNT(*) as c')->where('pelanggaran_tgl >=', $start_date)->where('pelanggaran_tgl <=', $end_date);
+        if ($has_pel_sem) {
+            $this->db->where('semester', $sem_aktif);
+        }
+		$p_stats = $this->db->group_by('m')->get('tbl_pelanggaran_siswa')->result_array();
 		$r_stats = $this->db->select('MONTH(reward_tgl) as m, COUNT(*) as c')->where('reward_tgl >=', $start_date)->where('reward_tgl <=', $end_date)->group_by('m')->get('tbl_reward_siswa')->result_array();
 
 		$p_map = array_column($p_stats, 'c', 'm');
@@ -400,8 +413,12 @@ class Home extends CI_Controller
         ];
         $hari_ini = $hari_map[date('l')];
 
-        $this->load->model('Piket_model');
-        $data['petugas_piket_hari_ini'] = $this->Piket_model->get_jadwal_by_hari($hari_ini);
+        if (file_exists(APPPATH . 'models/Piket_model.php')) {
+            $this->load->model('Piket_model');
+            $data['petugas_piket_hari_ini'] = $this->Piket_model->get_jadwal_by_hari($hari_ini);
+        } else {
+            $data['petugas_piket_hari_ini'] = [];
+        }
 
         $this->db->select('j.id as jadwal_id, g.guru_id, g.guru_nip, g.guru_namalengkap, g.foto, r.rombel_nama, (SELECT COUNT(id) FROM tbl_jurnal_ppp WHERE jadwal_id = j.id AND tanggal = "'.$tanggal_ini.'") as sudah_input_jurnal, (SELECT COUNT(id) FROM tbl_absensi_ppp WHERE jadwal_id = j.id AND tanggal = "'.$tanggal_ini.'") as sudah_input_absen');
         $this->db->from('tbl_jadwal j');
@@ -643,10 +660,15 @@ class Home extends CI_Controller
                 $start_6mo = date('Y-m-01', strtotime('-5 months'));
 
                 if (!empty($rombel_siswa_ids)) {
-                    $p_res = $this->db->select("DATE_FORMAT(pelanggaran_tgl, '%Y-%m') as ym, COUNT(id) as total")
+                    $this->load->helper('semester');
+                    $guru_sem_aktif = get_semester_aktif($this);
+                    $this->db->select("DATE_FORMAT(pelanggaran_tgl, '%Y-%m') as ym, COUNT(id) as total")
                         ->where_in('nim', $rombel_siswa_ids)
-                        ->where('pelanggaran_tgl >=', $start_6mo)
-                        ->group_by("DATE_FORMAT(pelanggaran_tgl, '%Y-%m')")
+                        ->where('pelanggaran_tgl >=', $start_6mo);
+                    if ($this->Pelanggaran_model->has_semester_column()) {
+                        $this->db->where('semester', $guru_sem_aktif);
+                    }
+                    $p_res = $this->db->group_by("DATE_FORMAT(pelanggaran_tgl, '%Y-%m')")
                         ->get('tbl_pelanggaran_siswa')->result();
                     foreach ($p_res as $pr) {
                         $pelanggaran_counts[$pr->ym] = (int)$pr->total;
@@ -687,7 +709,7 @@ class Home extends CI_Controller
             
             // Check Piket Status
             $data['is_piket_hari_ini'] = false;
-            if ($guru) {
+            if ($guru && file_exists(APPPATH . 'models/Piket_model.php')) {
                 $this->load->model('Piket_model');
                 $hari_map = [
                     'Monday' => 'Senin', 'Tuesday' => 'Selasa', 'Wednesday' => 'Rabu',
@@ -835,7 +857,13 @@ class Home extends CI_Controller
         $this->db->order_by('b.reward_tgl', 'DESC');
         $rewards = $this->db->get()->result();
 
-        $this->db->select('b.pelanggaran_point, a.pelanggaran_nama, b.pelanggaran_tgl, b.keterangan as catatan, "" as tindak_lanjut, b.guru_nip as petugas');
+        $this->load->helper('semester');
+        $this->load->model('Pelanggaran_model');
+        $sem_aktif_siswa = get_semester_aktif($this);
+        $has_pel_sem_col = $this->db->field_exists('semester', 'tbl_pelanggaran_siswa');
+        $sem_col_sel = $has_pel_sem_col ? ', b.semester' : ", 'Ganjil' as semester";
+
+        $this->db->select('COALESCE(b.pelanggaran_point, a.pelanggaran_point) as pelanggaran_point, a.pelanggaran_nama, b.pelanggaran_tgl, b.keterangan as catatan, "" as tindak_lanjut, b.guru_nip as petugas' . $sem_col_sel, FALSE);
         $this->db->from('tbl_pelanggaran a');
         $this->db->join('tbl_pelanggaran_siswa b', 'a.pelanggaran_id = b.pelanggaran_id');
         $this->db->where('b.nim', $username);
@@ -844,8 +872,16 @@ class Home extends CI_Controller
         $this->db->order_by('b.pelanggaran_tgl', 'DESC');
         $pels = $this->db->get()->result();
 
+        $total_pel_aktif = 0;
+        foreach ($pels as $p_item) {
+            if (($p_item->semester ?? 'Ganjil') === $sem_aktif_siswa) {
+                $total_pel_aktif += (int) ($p_item->pelanggaran_point ?? 0);
+            }
+        }
+
 		$data['total_reward_point'] = array_sum(array_column($rewards, 'reward_point'));
-		$data['total_pelanggaran_point'] = array_sum(array_column($pels, 'pelanggaran_point'));
+		$data['total_pelanggaran_point'] = $total_pel_aktif;
+		$data['semester_aktif'] = $sem_aktif_siswa;
 		$data['recent_rewards'] = array_slice($rewards, 0, 5);
 		$data['recent_pelanggaran'] = array_slice($pels, 0, 5);
         
@@ -1041,7 +1077,10 @@ class Home extends CI_Controller
 
 		$data['total_kasus'] = $data['total_kasus_aktif'] + $data['total_kasus_selesai'];
 
-		// 3. Siswa Prioritas Bimbingan (Watchlist) - Highest Violation Points
+		// 3. Siswa Prioritas Bimbingan (Watchlist) - Highest Violation Points (Semester Aktif)
+		$this->load->helper('semester');
+		$this->load->model('Pelanggaran_model');
+		$bk_sem_aktif = get_semester_aktif($this);
 		$this->db->select("s.nim, s.nama, s.foto, r.rombel_nama, 
 			COALESCE(SUM(COALESCE(ps.pelanggaran_point, p.pelanggaran_point)), 0) as total_pelanggaran_poin,
 			(SELECT COALESCE(SUM(r2.reward_point), 0) FROM tbl_reward_siswa rs JOIN tbl_reward r2 ON rs.reward_id = r2.reward_id WHERE rs.nim = s.nim) as total_reward_poin,
@@ -1053,6 +1092,9 @@ class Home extends CI_Controller
 		$this->db->join('tbl_pelanggaran_siswa ps', 'ps.nim = s.nim', 'inner');
 		$this->db->join('tbl_pelanggaran p', 'ps.pelanggaran_id = p.pelanggaran_id', 'left');
 		$this->db->where('s.status', '1');
+		if ($this->db->field_exists('semester', 'tbl_pelanggaran_siswa')) {
+			$this->db->where('ps.semester', $bk_sem_aktif);
+		}
 		if (!empty($binaan_nims) && $level !== 'administrator') {
 			$this->db->where_in('s.nim', $binaan_nims);
 		}
@@ -1112,6 +1154,9 @@ class Home extends CI_Controller
 		$this->db->select("DATE_FORMAT(pelanggaran_tgl, '%Y-%m') as ym, COUNT(id) as total");
 		if (!empty($binaan_nims) && $level !== 'administrator') {
 			$this->db->where_in('nim', $binaan_nims);
+		}
+		if ($this->Pelanggaran_model->has_semester_column()) {
+			$this->db->where('semester', $bk_sem_aktif);
 		}
 		$this->db->where('pelanggaran_tgl >=', $start_6mo);
 		$this->db->group_by("DATE_FORMAT(pelanggaran_tgl, '%Y-%m')");

@@ -8,8 +8,10 @@ class Kepsek_model extends CI_Model {
         date_default_timezone_set('Asia/Jakarta');
     }
 
-    // 1. Ringkasan Pelanggaran berdasarkan periode
-    public function get_pelanggaran_periode($start_date = null, $end_date = null) {
+    // 1. Ringkasan Pelanggaran berdasarkan periode & semester aktif
+    public function get_pelanggaran_periode($start_date = null, $end_date = null, $semester = 'active') {
+        $this->load->helper('semester');
+        $this->load->model('Pelanggaran_model');
         $this->db->select('COUNT(id) as total_pelanggaran, SUM(pelanggaran_point) as total_poin');
         $this->db->from('tbl_pelanggaran_siswa');
         if (!empty($start_date)) {
@@ -17,6 +19,10 @@ class Kepsek_model extends CI_Model {
         }
         if (!empty($end_date)) {
             $this->db->where('pelanggaran_tgl <=', $end_date);
+        }
+        if ($semester !== 'all' && $semester !== null && $semester !== '' && $this->Pelanggaran_model->has_semester_column()) {
+            $target_sem = ($semester === 'active') ? get_semester_aktif($this) : normalize_semester_name($semester, get_semester_aktif($this));
+            $this->db->where('semester', $target_sem);
         }
         return $this->db->get()->row();
     }

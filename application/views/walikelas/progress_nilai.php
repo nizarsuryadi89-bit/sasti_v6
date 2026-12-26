@@ -5,6 +5,12 @@
         'subtitle' => 'Kelas Perwalian: ' . htmlspecialchars($rombel->rombel_nama)
     ]); ?>
 
+    <div class="d-flex justify-content-end mb-3">
+        <a href="<?= base_url('walikelas/portofolio') ?>" class="btn btn-sm btn-primary rounded-pill px-3 fw-semibold shadow-sm">
+            <i class="bi bi-collection-fill me-1"></i> Rekap Portofolio Semua Siswa (1 Halaman)
+        </a>
+    </div>
+
     <div class="card p-card border-0 mb-4">
         <div class="card-body p-3">
             <div class="table-responsive">

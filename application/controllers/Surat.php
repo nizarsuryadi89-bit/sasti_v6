@@ -245,12 +245,17 @@ class Surat extends CI_Controller
             'alasan' => $alasan,
         );
 
+        $this->load->helper('semester');
+        $this->load->model('Pelanggaran_model');
         $pelanggan = array(
             'nim' => $siswa_id,
             'pelanggaran_tgl' => $tanggal,
             'pelanggaran_id' => $pelanggaran_id,
             'guru_nip' => $guru_nip,
         );
+        if ($this->db->field_exists('semester', 'tbl_pelanggaran_siswa')) {
+            $pelanggan['semester'] = get_semester_aktif($this);
+        }
 
         if ($this->Surat_model->insert_izin_keluar($data)) {
             // Simpan data pelanggaran siswa
@@ -534,6 +539,8 @@ class Surat extends CI_Controller
             $this->db->where(['nim' => $nim, 'pelanggaran_id' => $pelanggaran_id, 'pelanggaran_tgl' => $tanggal]);
             $sudah_ada = $this->db->get('tbl_pelanggaran_siswa')->num_rows() > 0;
             if (!$sudah_ada) {
+                $this->load->helper('semester');
+                $this->load->model('Pelanggaran_model');
                 $data_insert = [
                     'nim' => $nim,
                     'pelanggaran_id' => $pelanggaran_id,
@@ -541,6 +548,9 @@ class Surat extends CI_Controller
                     'guru_nip' => $guru_nip,
                     'update_data' => date('Y-m-d H:i:s')
                 ];
+                if ($this->db->field_exists('semester', 'tbl_pelanggaran_siswa')) {
+                    $data_insert['semester'] = get_semester_aktif($this);
+                }
 
                 $insert_absen = [
                     'nis' => $nim,

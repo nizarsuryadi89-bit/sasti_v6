@@ -33,12 +33,18 @@
     }
 </style>
 
+<?php $semester_selected = isset($semester_selected) ? $semester_selected : ($info['semester'] ?? 'Ganjil'); ?>
 <div class="pengguna-body">
     <!-- Header Section -->
     <?php
+    $sem_actions = '<div class="btn-group btn-group-sm shadow-sm rounded-pill overflow-hidden">
+        <a href="' . base_url('akademik/proses_absen/' . $info['id'] . '?semester=Ganjil') . '" class="btn ' . ($semester_selected === 'Ganjil' ? 'btn-warning text-dark fw-bold' : 'btn-outline-light') . ' px-3">Ganjil</a>
+        <a href="' . base_url('akademik/proses_absen/' . $info['id'] . '?semester=Genap') . '" class="btn ' . ($semester_selected === 'Genap' ? 'btn-success text-white fw-bold' : 'btn-outline-light') . ' px-3">Genap</a>
+    </div>';
     $this->load->view('components/header', [
-        'title' => 'Proses Absensi: ' . $info['mapel'],
-        'subtitle' => '<i class="bi bi-people me-1"></i> ' . $info['rombel'] . ' &nbsp;|&nbsp; <i class="bi bi-calendar-event me-1"></i> ' . $info['hari'] . ', ' . $info['jam'] . ' &nbsp;|&nbsp; ' . date('d F Y', strtotime($info['tanggal'])) . ' &nbsp;|&nbsp; Guru: ' . $info['guru']
+        'title' => 'Proses Absensi (Semester ' . htmlspecialchars($semester_selected) . '): ' . $info['mapel'],
+        'subtitle' => '<i class="bi bi-people me-1"></i> ' . $info['rombel'] . ' &nbsp;|&nbsp; <i class="bi bi-calendar-event me-1"></i> ' . $info['hari'] . ', ' . $info['jam'] . ' &nbsp;|&nbsp; ' . date('d F Y', strtotime($info['tanggal'])) . ' &nbsp;|&nbsp; Guru: ' . $info['guru'],
+        'actions' => $sem_actions
     ]);
     ?>
 
@@ -50,6 +56,7 @@
                         <input type="hidden" name="jadwal_id" value="<?= $info['id'] ?>">
                         <input type="hidden" name="mapel_id" value="<?= $info['mapel_id'] ?>">
                         <input type="hidden" name="rombel_id" value="<?= $info['rombel_id'] ?>">
+                        <input type="hidden" name="semester" value="<?= htmlspecialchars($semester_selected) ?>">
                         <!-- Tanggal is now visible below -->
 
                         <div class="row mb-3">

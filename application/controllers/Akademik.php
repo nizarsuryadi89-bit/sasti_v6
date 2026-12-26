@@ -907,7 +907,12 @@ class Akademik extends CI_Controller
             return;
         }
 
+        $this->load->helper('semester');
         $this->load->model('Absensi_mapel_model');
+        $semester_aktif = get_semester_aktif($this);
+        $semester_selected = normalize_semester_name($this->input->get('semester'), $semester_aktif);
+        $data['semester_aktif'] = $semester_aktif;
+        $data['semester_selected'] = $semester_selected;
 
         // Data Jadwal Info
         $mapel = $this->db->get_where('tbl_mapel', ['id' => $jadwal->mapel_id])->row();
@@ -924,7 +929,8 @@ class Akademik extends CI_Controller
             'hari' => $jadwal->hari,
             'jam' => $jadwal->jam_mulai . ' - ' . $jadwal->jam_selesai,
             'topik_rekap' => isset($jadwal->topik_rekap) ? $jadwal->topik_rekap : '',
-            'tanggal' => date('Y-m-d') // Default today
+            'tanggal' => date('Y-m-d'), // Default today
+            'semester' => $semester_selected
         ];
 
         // Logic for Meeting Number Selection
@@ -932,33 +938,33 @@ class Akademik extends CI_Controller
 
         if ($pertemuan_req) {
             // Specific Meeting Requested
-            $meeting_info = $this->Absensi_mapel_model->get_meeting_info_by_number($jadwal->mapel_id, $jadwal->rombel_id, $pertemuan_req);
+            $meeting_info = $this->Absensi_mapel_model->get_meeting_info_by_number($jadwal->mapel_id, $jadwal->rombel_id, $pertemuan_req, $semester_selected);
 
             $data['info']['next_meeting'] = $pertemuan_req;
             $data['info']['materi_today'] = $meeting_info ? $meeting_info->materi : '';
             $data['info']['tanggal'] = $meeting_info ? $meeting_info->tanggal : date('Y-m-d');
 
             // Fetch students with status for THIS meeting
-            $data['students'] = $this->Absensi_mapel_model->get_siswa_with_absensi_by_meeting($jadwal->rombel_id, $jadwal->mapel_id, $pertemuan_req);
+            $data['students'] = $this->Absensi_mapel_model->get_siswa_with_absensi_by_meeting($jadwal->rombel_id, $jadwal->mapel_id, $pertemuan_req, $semester_selected);
 
         } else {
             // Default: Auto-detect next meeting
-            $today_info = $this->Absensi_mapel_model->get_meeting_info_by_date($jadwal->mapel_id, $jadwal->rombel_id, date('Y-m-d'));
+            $today_info = $this->Absensi_mapel_model->get_meeting_info_by_date($jadwal->mapel_id, $jadwal->rombel_id, date('Y-m-d'), $semester_selected);
 
             if ($today_info) {
                 // Edit Mode (Today already has entry)
                 $data['info']['next_meeting'] = $today_info->pertemuan_ke;
                 $data['info']['materi_today'] = $today_info->materi;
-                $data['students'] = $this->Absensi_mapel_model->get_siswa_with_absensi_by_meeting($jadwal->rombel_id, $jadwal->mapel_id, $today_info->pertemuan_ke);
+                $data['students'] = $this->Absensi_mapel_model->get_siswa_with_absensi_by_meeting($jadwal->rombel_id, $jadwal->mapel_id, $today_info->pertemuan_ke, $semester_selected);
             } else {
                 // New Entry
-                $last_meeting = $this->Absensi_mapel_model->get_last_meeting_number($jadwal->mapel_id, $jadwal->rombel_id);
+                $last_meeting = $this->Absensi_mapel_model->get_last_meeting_number($jadwal->mapel_id, $jadwal->rombel_id, $semester_selected);
                 $new_meeting = ($last_meeting) ? $last_meeting + 1 : 1;
 
                 $data['info']['next_meeting'] = $new_meeting;
                 $data['info']['materi_today'] = '';
                 // Use generic fetch with date (which will yield empty status for today) OR by meeting (which is empty)
-                $data['students'] = $this->Absensi_mapel_model->get_siswa_with_absensi_by_meeting($jadwal->rombel_id, $jadwal->mapel_id, $new_meeting);
+                $data['students'] = $this->Absensi_mapel_model->get_siswa_with_absensi_by_meeting($jadwal->rombel_id, $jadwal->mapel_id, $new_meeting, $semester_selected);
             }
         }
 
@@ -1013,13 +1019,16 @@ class Akademik extends CI_Controller
             return;
         }
 
+        $this->load->helper('semester');
         $this->load->model('Absensi_mapel_model');
+        $semester = normalize_semester_name($this->input->post('semester'), get_semester_aktif($this));
 
         $batch_data = [];
         foreach ($status_data as $nim => $status) {
             $batch_data[] = [
                 'mapel_id' => $mapel_id,
                 'rombel_id' => $rombel_id,
+                'semester' => $semester,
                 'siswa_nim' => $nim,
                 'tanggal' => $tanggal,
                 'status' => $status,
@@ -1030,14 +1039,14 @@ class Akademik extends CI_Controller
             ];
         }
 
-        $this->Absensi_mapel_model->simpan_absensi($batch_data);
+        $this->Absensi_mapel_model->simpan_absensi($batch_data, $semester);
 
         // Otomatis tandai guru hadir (status: masuk) di Monitoring KBM
         $this->load->model('Kbm_model');
         $this->Kbm_model->sync_single_jadwal($jadwal_id, $tanggal);
 
-        $this->session->set_flashdata('success', 'Absensi berhasil disimpan');
-        redirect('akademik/rekap_absen/' . $jadwal_id);
+        $this->session->set_flashdata('success', 'Absensi Semester ' . $semester . ' berhasil disimpan');
+        redirect('akademik/rekap_absen/' . $jadwal_id . '?semester=' . urlencode($semester));
     }
 
     public function ajax_simpan_pelanggaran_absen()
@@ -1119,15 +1128,20 @@ class Akademik extends CI_Controller
             return;
         }
 
+        $this->load->helper('semester');
         $this->load->model('Absensi_mapel_model');
+        $semester_aktif = get_semester_aktif($this);
+        $semester_selected = normalize_semester_name($this->input->get('semester'), $semester_aktif);
+        $data['semester_aktif'] = $semester_aktif;
+        $data['semester_selected'] = $semester_selected;
 
         // Data Jadwal Info
         $mapel = $this->db->get_where('tbl_mapel', ['id' => $jadwal->mapel_id])->row();
         $rombel = $this->db->get_where('tbl_rombel', ['rombel_id' => $jadwal->rombel_id])->row();
         $guru = $this->db->get_where('tbl_guru', ['guru_id' => $jadwal->guru_id])->row();
 
-        // Get all dates where attendance was taken for this class/subject
-        $dates = $this->Absensi_mapel_model->get_attendance_dates($jadwal->mapel_id, $jadwal->rombel_id);
+        // Get all dates where attendance was taken for this class/subject & semester
+        $dates = $this->Absensi_mapel_model->get_attendance_dates($jadwal->mapel_id, $jadwal->rombel_id, $semester_selected);
 
         $data['info'] = [
             'id' => $jadwal->id, // Jadwal ID
@@ -1138,11 +1152,12 @@ class Akademik extends CI_Controller
             'guru' => $guru ? $guru->guru_namalengkap : '-',
             'hari' => $jadwal->hari,
             'jam' => $jadwal->jam_mulai . ' - ' . $jadwal->jam_selesai,
-            'topik_rekap' => isset($jadwal->topik_rekap) ? $jadwal->topik_rekap : ''
+            'topik_rekap' => isset($jadwal->topik_rekap) ? $jadwal->topik_rekap : '',
+            'semester' => $semester_selected
         ];
 
         $data['dates'] = $dates; // Array of date strings (YYYY-MM-DD)
-        $data['rekap'] = $this->Absensi_mapel_model->get_rekap_absensi($jadwal->id, $jadwal->rombel_id, $jadwal->mapel_id);
+        $data['rekap'] = $this->Absensi_mapel_model->get_rekap_absensi($jadwal->id, $jadwal->rombel_id, $jadwal->mapel_id, $semester_selected);
 
         $this->load->view('head', $data);
         $this->load->view('akademik/rekap_absen', $data);
@@ -1530,9 +1545,15 @@ class Akademik extends CI_Controller
         $data['jadwal'] = $jadwal;
         $data['kkm'] = isset($jadwal->kkm) && (int) $jadwal->kkm >= 0 ? (int) $jadwal->kkm : 75;
 
-        $data['siswa'] = $this->Nilai_mapel_model->get_siswa_with_nilai($jadwal_id, $jadwal->rombel_id);
+        $this->load->helper('semester');
+        $semester_aktif = get_semester_aktif($this);
+        $semester_selected = normalize_semester_name($this->input->get('semester'), $semester_aktif);
+        $data['semester_aktif'] = $semester_aktif;
+        $data['semester_selected'] = $semester_selected;
+
+        $data['siswa'] = $this->Nilai_mapel_model->get_siswa_with_nilai($jadwal_id, $jadwal->rombel_id, $semester_selected);
         $this->load->model('Absensi_mapel_model');
-        $rekap_kehadiran = $this->Absensi_mapel_model->get_rekap_kehadiran($jadwal->mapel_id, $jadwal->rombel_id);
+        $rekap_kehadiran = $this->Absensi_mapel_model->get_rekap_kehadiran($jadwal->mapel_id, $jadwal->rombel_id, $semester_selected);
         foreach ($data['siswa'] as &$siswa) {
             $jumlah_hadir = $rekap_kehadiran['total_hadir'][$siswa['nim']] ?? 0;
             $siswa['kehadiran_persen'] = $rekap_kehadiran['total_pertemuan'] > 0
@@ -1776,16 +1797,21 @@ class Akademik extends CI_Controller
             ];
         }
 
-        $this->load->model('Nilai_mapel_model');
-        $this->Nilai_mapel_model->simpan_nilai($batch);
+        $this->load->helper('semester');
+        $semester = normalize_semester_name($this->input->post('semester'), get_semester_aktif($this));
 
-        $this->session->set_flashdata('success', 'Nilai berhasil disimpan');
-        redirect('akademik/rekap_nilai/' . $jadwal_id);
+        $this->load->model('Nilai_mapel_model');
+        $this->Nilai_mapel_model->simpan_nilai($batch, $semester);
+
+        $this->session->set_flashdata('success', 'Nilai Semester ' . $semester . ' berhasil disimpan');
+        redirect('akademik/rekap_nilai/' . $jadwal_id . '?semester=' . urlencode($semester));
     }
 
     public function print_hasil_nilai($jadwal_id)
     {
         $jadwal_id = intval($jadwal_id);
+        $this->load->helper('semester');
+        $semester = normalize_semester_name($this->input->get('semester'), get_semester_aktif($this));
 
         // Fetch Schedule Info
         $this->db->select('j.*, m.nama_mapel as mapel, r.rombel_nama as rombel, g.guru_namalengkap as nama_guru');
@@ -1799,14 +1825,16 @@ class Akademik extends CI_Controller
         if (!$info) {
             show_404();
         }
+        $info['semester'] = $semester;
 
         // Fetch Students with Grades
         $this->load->model('Nilai_mapel_model');
-        $siswa = $this->Nilai_mapel_model->get_siswa_with_nilai($jadwal_id, $info['rombel_id']);
+        $siswa = $this->Nilai_mapel_model->get_siswa_with_nilai($jadwal_id, $info['rombel_id'], $semester);
 
         $data = [
             'info' => $info,
-            'siswa' => $siswa
+            'siswa' => $siswa,
+            'semester' => $semester
         ];
 
         $this->load->view('akademik/print_hasil_nilai', $data);
@@ -1815,6 +1843,8 @@ class Akademik extends CI_Controller
     public function export_excel_nilai($jadwal_id)
     {
         $jadwal_id = intval($jadwal_id);
+        $this->load->helper('semester');
+        $semester = normalize_semester_name($this->input->get('semester'), get_semester_aktif($this));
         $this->db->select('j.*, m.nama_mapel as mapel, r.rombel_nama as rombel, g.guru_namalengkap as nama_guru');
         $this->db->from('tbl_jadwal j');
         $this->db->join('tbl_mapel m', 'j.mapel_id = m.id');
@@ -1826,12 +1856,14 @@ class Akademik extends CI_Controller
         if (!$info) {
             show_404();
         }
+        $info['semester'] = $semester;
 
         $this->load->model('Nilai_mapel_model');
-        $data['siswa'] = $this->Nilai_mapel_model->get_siswa_with_nilai($jadwal_id, $info['rombel_id']);
+        $data['siswa'] = $this->Nilai_mapel_model->get_siswa_with_nilai($jadwal_id, $info['rombel_id'], $semester);
         $data['info'] = $info;
+        $data['semester'] = $semester;
 
-        $filename = "Rekap_Nilai_" . str_replace(' ', '_', $info['mapel']) . "_" . str_replace(' ', '_', $info['rombel']) . ".xls";
+        $filename = "Rekap_Nilai_" . $semester . "_" . str_replace(' ', '_', $info['mapel']) . "_" . str_replace(' ', '_', $info['rombel']) . ".xls";
 
         header("Content-type: application/vnd-ms-excel");
         header("Content-Disposition: attachment; filename=$filename");
@@ -2405,6 +2437,10 @@ class Akademik extends CI_Controller
         }
         $jadwal_id = $materi->jadwal_id;
 
+        $this->load->helper('semester');
+        $this->load->model('Nilai_mapel_model');
+        $sem_aktif = get_semester_aktif($this);
+
         // Ambil semua respon materi yang sudah memiliki skor
         $respon = $this->db->get_where('tbl_materi_respon', ['materi_id' => $materi_id])->result();
 
@@ -2415,26 +2451,27 @@ class Akademik extends CI_Controller
 
             $nim = $r->siswa_nim;
             
-            // Check if record exists
-            $this->db->where(['jadwal_id' => $jadwal_id, 'siswa_nim' => $nim]);
+            // Check if record exists for active semester
+            $this->db->where(['jadwal_id' => $jadwal_id, 'siswa_nim' => $nim, 'semester' => $sem_aktif]);
             $exists = $this->db->get('tbl_nilai_mapel');
 
             if ($exists->num_rows() > 0) {
                 // Update existing record
-                $this->db->where(['jadwal_id' => $jadwal_id, 'siswa_nim' => $nim]);
+                $this->db->where(['jadwal_id' => $jadwal_id, 'siswa_nim' => $nim, 'semester' => $sem_aktif]);
                 $this->db->update('tbl_nilai_mapel', [$kolom => round($r->skor, 0)]);
             } else {
                 // Insert new record
                 $this->db->insert('tbl_nilai_mapel', [
                     'jadwal_id' => $jadwal_id,
                     'siswa_nim' => $nim,
+                    'semester'  => $sem_aktif,
                     $kolom => round($r->skor, 0)
                 ]);
             }
             $count++;
         }
 
-        $this->session->set_flashdata('success', 'Sukses! ' . $count . ' nilai respon materi berhasil dikonversikan menjadi nilai ' . strtoupper($kolom) . ' secara permanen ke Rekap Nilai Utama.');
+        $this->session->set_flashdata('success', 'Sukses! ' . $count . ' nilai respon materi berhasil dikonversikan menjadi nilai ' . strtoupper($kolom) . ' (Semester ' . $sem_aktif . ') ke Rekap Nilai Utama.');
         redirect('akademik/respon_materi/' . $materi_id);
     }
 
@@ -3598,26 +3635,31 @@ class Akademik extends CI_Controller
             return;
         $jadwal_id = $kuis->jadwal_id;
 
+        $this->load->helper('semester');
+        $this->load->model('Nilai_mapel_model');
+        $sem_aktif = get_semester_aktif($this);
+
         $hasil = $this->db->get_where('tbl_kuis_hasil', ['kuis_id' => $kuis_id])->result();
 
         foreach ($hasil as $h) {
             $nim = $h->siswa_nim;
-            $this->db->where(['jadwal_id' => $jadwal_id, 'siswa_nim' => $nim]);
+            $this->db->where(['jadwal_id' => $jadwal_id, 'siswa_nim' => $nim, 'semester' => $sem_aktif]);
             $exists = $this->db->get('tbl_nilai_mapel');
 
             if ($exists->num_rows() > 0) {
-                $this->db->where(['jadwal_id' => $jadwal_id, 'siswa_nim' => $nim]);
+                $this->db->where(['jadwal_id' => $jadwal_id, 'siswa_nim' => $nim, 'semester' => $sem_aktif]);
                 $this->db->update('tbl_nilai_mapel', [$kolom => round($h->skor, 0)]);
             } else {
                 $this->db->insert('tbl_nilai_mapel', [
                     'jadwal_id' => $jadwal_id,
                     'siswa_nim' => $nim,
+                    'semester'  => $sem_aktif,
                     $kolom => round($h->skor, 0)
                 ]);
             }
         }
 
-        $this->session->set_flashdata('success', 'Sukses! Hasil kuis berhasil dikonversikan menjadi nilai ' . strtoupper($kolom) . ' secara permanen ke Rekap Nilai Utama.');
+        $this->session->set_flashdata('success', 'Sukses! Hasil kuis berhasil dikonversikan menjadi nilai ' . strtoupper($kolom) . ' (Semester ' . $sem_aktif . ') ke Rekap Nilai Utama.');
         redirect('akademik/lihat_hasil_kuis/' . $kuis_id);
     }
 
@@ -3795,7 +3837,8 @@ class Akademik extends CI_Controller
             : ($bulan_sekarang >= 7
                 ? $tahun_sekarang . '/' . ($tahun_sekarang + 1)
                 : ($tahun_sekarang - 1) . '/' . $tahun_sekarang);
-        $data['semester_aktif'] = $bulan_sekarang >= 7 ? 'Ganjil' : 'Genap';
+        $this->load->helper('semester');
+        $data['semester_aktif'] = get_semester_aktif($this);
 
         $this->load->view('akademik/print_hasil_kuis', $data);
     }

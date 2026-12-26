@@ -168,12 +168,26 @@ class Pengaturan extends CI_Controller {
         $data['is_walikelas'] = $this->session->userdata('is_walikelas') ?? false;
 
         // 6. Data Riwayat WhatsApp Terkirim
-        $this->load->helper('wa');
-        ensure_tbl_wa_history($this);
-        $data['wa_history'] = $this->db->order_by('created_at', 'DESC')->limit(100)->get('tbl_wa_history')->result();
-        $data['wa_total_sukses'] = $this->db->where('status', 'sukses')->count_all_results('tbl_wa_history');
-        $data['wa_total_gagal'] = $this->db->where('status', 'gagal')->count_all_results('tbl_wa_history');
-        $data['wa_total_all'] = $this->db->count_all_results('tbl_wa_history');
+        if (file_exists(APPPATH . 'helpers/wa_helper.php')) {
+            $this->load->helper('wa');
+        }
+        if (function_exists('ensure_tbl_wa_history')) {
+            ensure_tbl_wa_history($this);
+        } else {
+            $this->_ensure_tbl_wa_history_fallback();
+        }
+
+        if ($this->db->table_exists('tbl_wa_history')) {
+            $data['wa_history'] = $this->db->order_by('created_at', 'DESC')->limit(100)->get('tbl_wa_history')->result();
+            $data['wa_total_sukses'] = $this->db->where('status', 'sukses')->count_all_results('tbl_wa_history');
+            $data['wa_total_gagal'] = $this->db->where('status', 'gagal')->count_all_results('tbl_wa_history');
+            $data['wa_total_all'] = $this->db->count_all_results('tbl_wa_history');
+        } else {
+            $data['wa_history'] = [];
+            $data['wa_total_sukses'] = 0;
+            $data['wa_total_gagal'] = 0;
+            $data['wa_total_all'] = 0;
+        }
 
         $this->load->view('head', $data);
         $this->load->view('pengaturan/index', $data);
@@ -509,6 +523,42 @@ class Pengaturan extends CI_Controller {
         redirect('pengaturan?tab=' . $referer);
     }
 
+    // Set Semester Aktif (Ganjil / Genap) pada Tahun Ajaran yang sedang berjalan
+    public function set_semester_aktif($semester = '')
+    {
+        $this->load->helper('semester');
+        $sem = normalize_semester_name($semester, null);
+        if ($sem === null) {
+            $this->session->set_flashdata('error', 'Semester tidak valid. Pilih Ganjil atau Genap.');
+            redirect('pengaturan?tab=sekolah');
+            return;
+        }
+
+        if (!$this->db->field_exists('semester_aktif', 'tbl_sekolah')) {
+            $this->load->dbforge();
+            $this->dbforge->add_column('tbl_sekolah', [
+                'semester_aktif' => [
+                    'type' => 'VARCHAR',
+                    'constraint' => 15,
+                    'null' => TRUE
+                ]
+            ]);
+        }
+
+        $row = $this->db->limit(1)->get('tbl_sekolah')->row();
+        if ($row) {
+            $this->db->where('id', $row->id)->update('tbl_sekolah', ['semester_aktif' => $sem]);
+        } else {
+            $this->db->insert('tbl_sekolah', ['semester_aktif' => $sem]);
+        }
+
+        $this->load->model('Pelanggaran_model');
+
+        $this->session->set_flashdata('success', 'Semester aktif berhasil diubah menjadi Semester ' . $sem . '. Seluruh rombel & jadwal tetap utuh, input nilai & absensi mapel diarahkan ke Semester ' . $sem . ', dan poin sikap pelanggaran dimulai kembali dari 0 (history semester sebelumnya tetap tersimpan).');
+        $referer = $this->input->get('ref', TRUE) ?: 'sekolah';
+        redirect('pengaturan?tab=' . $referer);
+    }
+
     // Bersihkan Cache Sistem
     public function clear_cache()
     {
@@ -582,16 +632,41 @@ class Pengaturan extends CI_Controller {
         echo json_encode($res);
     }
 
+    private function _ensure_tbl_wa_history_fallback()
+    {
+        if (!$this->db->table_exists('tbl_wa_history')) {
+            $this->load->dbforge();
+            $this->dbforge->add_field([
+                'id' => ['type' => 'INT', 'constraint' => 11, 'unsigned' => TRUE, 'auto_increment' => TRUE],
+                'target' => ['type' => 'VARCHAR', 'constraint' => 30, 'null' => TRUE],
+                'pesan' => ['type' => 'TEXT', 'null' => TRUE],
+                'modul' => ['type' => 'VARCHAR', 'constraint' => 50, 'default' => 'Umum', 'null' => TRUE],
+                'status' => ['type' => 'VARCHAR', 'constraint' => 20, 'default' => 'gagal', 'null' => TRUE],
+                'response_api' => ['type' => 'TEXT', 'null' => TRUE],
+                'sent_by' => ['type' => 'VARCHAR', 'constraint' => 100, 'null' => TRUE],
+                'created_at' => ['type' => 'DATETIME', 'null' => TRUE],
+            ]);
+            $this->dbforge->add_key('id', TRUE);
+            $this->dbforge->add_key('target');
+            $this->dbforge->add_key('created_at');
+            $this->dbforge->create_table('tbl_wa_history', TRUE);
+        }
+    }
+
     public function hapus_wa_history($id)
     {
-        $this->db->where('id', $id)->delete('tbl_wa_history');
+        if ($this->db->table_exists('tbl_wa_history')) {
+            $this->db->where('id', $id)->delete('tbl_wa_history');
+        }
         $this->session->set_flashdata('success', 'Catatan riwayat WA berhasil dihapus.');
         redirect('pengaturan?tab=wa');
     }
 
     public function clear_wa_history()
     {
-        $this->db->truncate('tbl_wa_history');
+        if ($this->db->table_exists('tbl_wa_history')) {
+            $this->db->truncate('tbl_wa_history');
+        }
         $this->session->set_flashdata('success', 'Seluruh riwayat pengiriman WA berhasil dibersihkan.');
         redirect('pengaturan?tab=wa');
     }

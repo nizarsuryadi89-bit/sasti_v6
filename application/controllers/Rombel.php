@@ -40,16 +40,30 @@ class Rombel extends CI_Controller
 
     public function rekap_pelanggaran($rombel_id)
     {
+        $this->load->helper('semester');
         $this->load->model('Pelanggaran_model');
         $active_tahun = $this->db->get_where('tbl_tahunajaran', ['status' => 'aktif'])->row();
         $default_tahun = $active_tahun ? $active_tahun->tahun_ajaran : date('Y');
         $tanggal = $this->input->get('tanggal') ?? $default_tahun;
+
+        $semester_aktif = get_semester_aktif($this);
+        $get_semester = trim((string) $this->input->get('semester'));
+        if ($get_semester === 'all') {
+            $semester_filter = 'all';
+        } elseif ($get_semester !== '') {
+            $semester_filter = normalize_semester_name($get_semester, $semester_aktif);
+        } else {
+            $semester_filter = $semester_aktif;
+        }
         
         $list_tahun = $this->db->get('tbl_tahunajaran')->result();
 
         $data = array(
-            'rekap' => $this->Pelanggaran_model->get_rekap_pelanggaran_by_kelas($rombel_id, $tanggal)->result(),
+            'rekap' => $this->Pelanggaran_model->get_rekap_pelanggaran_by_kelas($rombel_id, $tanggal, $semester_filter)->result(),
             'rombel_id' => $rombel_id,
+            'kelas' => $rombel_id,
+            'semester_filter' => $semester_filter,
+            'semester_aktif' => $semester_aktif,
             'active_tahun' => $active_tahun ? $active_tahun->tahun_ajaran : 'Semua Tahun',
             'list_tahun' => $list_tahun,
             'tanggal' => $tanggal,
@@ -108,10 +122,18 @@ class Rombel extends CI_Controller
             }
         };
 
-        // 1. Kesiangan (Berdasarkan nama pelanggaran mengandung 'kesiangan' atau 'terlambat')
+        // 1. Kesiangan (Semester Aktif — reset 0 di semester baru, history tetap utuh)
+        $this->load->helper('semester');
+        $this->load->model('Pelanggaran_model');
+        $rombel_sem_aktif = get_semester_aktif($this);
+        $rombel_has_sem = $this->Pelanggaran_model->has_semester_column();
+
         $this->db->join('tbl_siswa a', 'a.nim = b.nim');
         $this->db->join('tbl_pelanggaran c', 'c.pelanggaran_id = b.pelanggaran_id', 'left');
         $this->db->where('a.rombel_id', $rombel_id);
+        if ($rombel_has_sem) {
+            $this->db->where('b.semester', $rombel_sem_aktif);
+        }
         $this->db->group_start();
         $this->db->like('c.pelanggaran_nama', 'kesiangan');
         $this->db->or_like('c.pelanggaran_nama', 'terlambat');
@@ -119,10 +141,13 @@ class Rombel extends CI_Controller
         $apply_date_filter($this->db, 'b.pelanggaran_tgl');
         $kesiangan = $this->db->count_all_results('tbl_pelanggaran_siswa b');
 
-        // 2. Semua Pelanggaran (Kecuali Kesiangan)
+        // 2. Semua Pelanggaran (Kecuali Kesiangan - Semester Aktif)
         $this->db->join('tbl_siswa a', 'a.nim = b.nim');
         $this->db->join('tbl_pelanggaran c', 'c.pelanggaran_id = b.pelanggaran_id', 'left');
         $this->db->where('a.rombel_id', $rombel_id);
+        if ($rombel_has_sem) {
+            $this->db->where('b.semester', $rombel_sem_aktif);
+        }
         $this->db->group_start();
         $this->db->not_like('c.pelanggaran_nama', 'kesiangan');
         $this->db->not_like('c.pelanggaran_nama', 'terlambat');

@@ -328,10 +328,15 @@
     }
 </style>
 
-<?php $kkm = isset($kkm) ? (int) $kkm : (isset($jadwal->kkm) ? (int) $jadwal->kkm : 75); ?>
+<?php
+$kkm = isset($kkm) ? (int) $kkm : (isset($jadwal->kkm) ? (int) $jadwal->kkm : 75);
+$semester_selected = isset($semester_selected) ? $semester_selected : 'Ganjil';
+$semester_aktif = isset($semester_aktif) ? $semester_aktif : $semester_selected;
+?>
 <div class="pengguna-body">
     <form action="<?= base_url('akademik/simpan_nilai') ?>" method="post">
         <input type="hidden" name="jadwal_id" value="<?= $info['id'] ?>">
+        <input type="hidden" name="semester" value="<?= htmlspecialchars($semester_selected) ?>">
 
 
 
@@ -345,6 +350,12 @@
 
         <!-- Action buttons for mobile -->
         <div class="d-flex d-md-none justify-content-center flex-wrap gap-2 mb-4 position-relative px-2" style="margin-top: -50px; z-index: 10;">
+            <div class="btn-group btn-group-sm shadow-sm rounded-pill overflow-hidden">
+                <a href="<?= base_url('akademik/rekap_nilai/' . $info['id'] . '?semester=Ganjil') ?>"
+                   class="btn <?= $semester_selected === 'Ganjil' ? 'btn-primary fw-bold' : 'btn-light text-dark' ?> px-3">Ganjil</a>
+                <a href="<?= base_url('akademik/rekap_nilai/' . $info['id'] . '?semester=Genap') ?>"
+                   class="btn <?= $semester_selected === 'Genap' ? 'btn-success fw-bold' : 'btn-light text-dark' ?> px-3">Genap</a>
+            </div>
             <button type="submit" class="btn btn-sm btn-warning fw-bold text-dark rounded-pill px-3 shadow-sm">
                 <i class="bi bi-save-fill me-1"></i> Simpan
             </button>
@@ -357,16 +368,26 @@
         <?php
         ob_start();
         ?>
+        <div class="btn-group btn-group-sm shadow-sm rounded-pill overflow-hidden me-1" role="group" title="Pilih Semester Rekap Nilai">
+            <a href="<?= base_url('akademik/rekap_nilai/' . $info['id'] . '?semester=Ganjil') ?>"
+               class="btn <?= $semester_selected === 'Ganjil' ? 'btn-warning text-dark fw-bold' : 'btn-premium-light text-white' ?> px-3 py-2">
+                Ganjil
+            </a>
+            <a href="<?= base_url('akademik/rekap_nilai/' . $info['id'] . '?semester=Genap') ?>"
+               class="btn <?= $semester_selected === 'Genap' ? 'btn-success text-white fw-bold' : 'btn-premium-light text-white' ?> px-3 py-2">
+                Genap
+            </a>
+        </div>
         <button type="button" class="btn btn-premium btn-premium-light shadow-sm" data-bs-toggle="modal" data-bs-target="#modalSetupBobot">
             <i class="bi bi-sliders"></i> Setup Bobot &amp; KKM
         </button>
         <button type="button" class="btn btn-premium btn-premium-light shadow-sm" data-bs-toggle="modal" data-bs-target="#modalSOP">
             <i class="bi bi-info-circle"></i> SOP
         </button>
-        <a id="btn-excel-nilai" href="<?= base_url('akademik/export_excel_nilai/' . $info['id']) ?>" class="btn btn-premium btn-premium-light shadow-sm">
+        <a id="btn-excel-nilai" href="<?= base_url('akademik/export_excel_nilai/' . $info['id'] . '?semester=' . urlencode($semester_selected)) ?>" class="btn btn-premium btn-premium-light shadow-sm">
             <i class="bi bi-file-earmark-excel"></i> Excel
         </a>
-        <a id="btn-print-nilai" href="<?= base_url('akademik/print_hasil_nilai/' . $info['id']) ?>" target="_blank" class="btn btn-premium btn-premium-light shadow-sm">
+        <a id="btn-print-nilai" href="<?= base_url('akademik/print_hasil_nilai/' . $info['id'] . '?semester=' . urlencode($semester_selected)) ?>" target="_blank" class="btn btn-premium btn-premium-light shadow-sm">
             <i class="bi bi-printer"></i> Print
         </a>
         <button type="submit" class="btn btn-premium btn-warning shadow-sm px-4">
@@ -381,7 +402,7 @@
         // Menyembunyikan header di layar kecil agar sesuai behavior asli d-none d-md-flex
         echo '<div class="d-none d-md-block">';
         $this->load->view('components/header', [
-            'title' => 'Input Rekap Nilai ✍️',
+            'title' => 'Input Rekap Nilai (Semester ' . htmlspecialchars($semester_selected) . ') ✍️',
             'subtitle' => htmlspecialchars($info['mapel']) . ' &bull; <span class="fw-bold text-white">' . htmlspecialchars($info['rombel']) . '</span> &bull; ' . htmlspecialchars($info['guru']),
             'actions' => $actions_html
         ]);

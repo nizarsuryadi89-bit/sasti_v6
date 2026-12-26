@@ -44,6 +44,11 @@ class Piket_model extends CI_Model {
     }
 
     public function simpan_pelanggaran($data) {
+        $this->load->helper('semester');
+        $this->load->model('Pelanggaran_model');
+        if ($this->db->field_exists('semester', 'tbl_pelanggaran_siswa') && empty($data['semester'])) {
+            $data['semester'] = get_semester_aktif($this);
+        }
         return $this->db->insert('tbl_pelanggaran_siswa', $data);
     }
 

@@ -274,8 +274,13 @@
                             <i class="bi bi-exclamation-octagon-fill"></i>
                         </div>
                         <div class="flex-grow-1">
-                            <p class="text-muted small fw-bold text-uppercase mb-0" style="letter-spacing: 0.5px;">Total Pelanggaran</p>
+                            <p class="text-muted small fw-bold text-uppercase mb-0" style="letter-spacing: 0.5px;">
+                                Poin Pelanggaran (Semester <?= htmlspecialchars($semester_aktif ?? 'Aktif') ?>)
+                            </p>
                             <h4 class="fw-bold text-danger mb-0"><?= number_format($total_pelanggaran, 0, ',', '.') ?> <small class="fw-normal opacity-50 fs-6">Poin</small></h4>
+                            <?php if (isset($total_pelanggaran_history) && (int) $total_pelanggaran_history !== (int) $total_pelanggaran): ?>
+                                <small class="text-muted" style="font-size: 0.72rem;">Total riwayat 1 tahun: <?= number_format((int) $total_pelanggaran_history, 0, ',', '.') ?> Poin</small>
+                            <?php endif; ?>
                         </div>
                     </div>
                 </div>
@@ -320,7 +325,13 @@
                                                 <tr>
                                                     <td class="text-center fw-bold text-muted"><?= $no++ ?></td>
                                                     <td>
-                                                        <div class="fw-bold text-dark"><?= date('d M Y', strtotime($p->pelanggaran_tgl)) ?></div>
+                                                        <div class="fw-bold text-dark">
+                                                            <?= date('d M Y', strtotime($p->pelanggaran_tgl)) ?>
+                                                            <?php $p_sem = $p->semester ?? 'Ganjil'; ?>
+                                                            <span class="badge <?= $p_sem === ($semester_aktif ?? 'Ganjil') ? 'bg-danger bg-opacity-10 text-danger' : 'bg-secondary bg-opacity-10 text-secondary' ?> rounded-pill ms-1" style="font-size: 0.62rem;">
+                                                                <?= htmlspecialchars($p_sem) ?>
+                                                            </span>
+                                                        </div>
                                                         <small class="text-muted"><?= date('H:i', strtotime($p->pelanggaran_tgl)) ?> WIB</small>
                                                     </td>
                                                     <td class="fw-medium"><?= htmlspecialchars($p->pelanggaran_nama) ?></td>

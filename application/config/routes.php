@@ -86,6 +86,10 @@ $route['siaga'] = 'auth';
 $route['sasti'] = 'auth';
 $route['dashboard'] = 'home';
 
+// Landing Page Mini Soccer (I-League Style)
+$route['liga'] = 'minisoccer/liga';
+$route['patas-league'] = 'minisoccer/liga';
+
 // Layanan Lapor & Pengaduan Kebersihan Sekolah
 $route['lapor'] = 'lapor/index';
 $route['lapor/kirim'] = 'lapor/kirim';

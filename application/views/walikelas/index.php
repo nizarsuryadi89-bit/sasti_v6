@@ -19,11 +19,119 @@
     <?php endif; ?>
 
     <!-- 1. HERO BANNER: INFORMASI KELAS & NAVIGASI CEPAT -->
-    <div class="card border-0 rounded-4 shadow-sm mb-4" style="background: radial-gradient(circle at 90% 10%, rgba(255,255,255,0.15) 0%, rgba(255,255,255,0) 50%), linear-gradient(135deg, #1e3a8a 0%, #2563eb 50%, #3b82f6 100%); position: relative; z-index: 10;">
-        <div class="card-body p-4 text-white">
-            <!-- Row Atas: Judul Kelas & Tombol Utama Raport -->
+    <?php
+    $header_foto_file = !empty($rombel->header_foto) ? basename((string) $rombel->header_foto) : '';
+    $header_foto_url = ($header_foto_file !== '' && file_exists(FCPATH . 'assets/uploads/header_kelas/' . $header_foto_file))
+        ? base_url('assets/uploads/header_kelas/' . $header_foto_file)
+        : '';
+    $header_posisi_raw = !empty($rombel->header_posisi) ? (string) $rombel->header_posisi : '50%';
+    $header_posisi_num = max(0, min(100, (int) str_replace('%', '', $header_posisi_raw)));
+    $header_posisi_css = $header_posisi_num . '%';
+    ?>
+    <style>
+        .wk-hero-card {
+            background: radial-gradient(circle at 90% 10%, rgba(255,255,255,0.15) 0%, rgba(255,255,255,0) 50%), linear-gradient(135deg, #1e3a8a 0%, #2563eb 50%, #3b82f6 100%);
+            position: relative;
+            z-index: 10;
+            transition: min-height 0.25s ease;
+        }
+        .wk-hero-card.has-cover {
+            min-height: 235px;
+            display: flex;
+            flex-direction: column;
+            justify-content: flex-end;
+        }
+        .wk-hero-bg-layer {
+            position: absolute;
+            inset: 0;
+            border-radius: inherit;
+            overflow: hidden;
+            pointer-events: none;
+            z-index: 0;
+        }
+        .wk-hero-bg-img {
+            position: absolute;
+            inset: 0;
+            background-size: cover;
+            background-repeat: no-repeat;
+            background-position: center <?= htmlspecialchars($header_posisi_css) ?>;
+            transform: scale(1.01);
+            transition: background-position 0.2s ease, opacity 0.3s ease;
+        }
+        .wk-hero-bg-scrim {
+            position: absolute;
+            inset: 0;
+            background: linear-gradient(180deg, rgba(11, 24, 58, 0.36) 0%, rgba(11, 24, 58, 0.68) 58%, rgba(11, 24, 58, 0.9) 100%);
+        }
+        .wk-hero-content {
+            position: relative;
+            z-index: 2;
+        }
+        .wk-hero-card.has-cover h2,
+        .wk-hero-card.has-cover p {
+            text-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+        }
+        .wk-header-action-pill {
+            background: rgba(15, 23, 42, 0.42);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.28);
+            color: #ffffff;
+            transition: all 0.2s ease;
+        }
+        .wk-header-action-pill:hover {
+            background: rgba(15, 23, 42, 0.68);
+            color: #ffffff;
+            border-color: rgba(255, 255, 255, 0.55);
+            transform: translateY(-1px);
+        }
+        .wk-preview-stage {
+            position: relative;
+            width: 100%;
+            height: 190px;
+            border-radius: 16px;
+            overflow: hidden;
+            background: linear-gradient(135deg, #1e3a8a 0%, #2563eb 50%, #3b82f6 100%);
+            border: 1px solid #e2e8f0;
+        }
+        .wk-preview-stage-img {
+            position: absolute;
+            inset: 0;
+            background-size: cover;
+            background-repeat: no-repeat;
+            background-position: center 50%;
+        }
+        .wk-preview-stage-scrim {
+            position: absolute;
+            inset: 0;
+            background: linear-gradient(180deg, rgba(11, 24, 58, 0.3) 0%, rgba(11, 24, 58, 0.72) 70%, rgba(11, 24, 58, 0.9) 100%);
+        }
+        .wk-dropzone {
+            border: 2px dashed #cbd5e1;
+            border-radius: 14px;
+            padding: 18px;
+            text-align: center;
+            background: #f8fafc;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+        .wk-dropzone:hover,
+        .wk-dropzone.is-dragover {
+            border-color: #2563eb;
+            background: #eff6ff;
+        }
+    </style>
+
+    <div id="wkHeroCard" class="card border-0 rounded-4 shadow-sm mb-4 wk-hero-card <?= $header_foto_url !== '' ? 'has-cover' : '' ?>">
+        <div class="wk-hero-bg-layer">
+            <div id="wkHeroBgImg" class="wk-hero-bg-img" style="<?= $header_foto_url !== '' ? 'background-image: url(\'' . htmlspecialchars($header_foto_url, ENT_QUOTES, 'UTF-8') . '\'); background-position: center ' . htmlspecialchars($header_posisi_css, ENT_QUOTES, 'UTF-8') . ';' : 'display:none;' ?>"></div>
+            <div id="wkHeroBgScrim" class="wk-hero-bg-scrim" style="<?= $header_foto_url !== '' ? '' : 'display:none;' ?>"></div>
+        </div>
+
+        <div class="card-body p-4 text-white wk-hero-content">
+            <!-- Row Atas: Judul Kelas & Tombol Utama Raport + Upload Foto Header -->
             <div class="row align-items-center g-3 mb-3">
-                <div class="col-md-8 col-lg-8">
+                <div class="col-md-7 col-lg-7">
                     <div class="d-flex align-items-center gap-2 mb-2 flex-wrap">
                         <span class="badge bg-warning text-dark fw-bold px-3 py-1 rounded-pill shadow-sm">
                             <i class="bi bi-mortarboard-fill me-1"></i> Kelas <?= htmlspecialchars($rombel->rombel_nama) ?>
@@ -42,11 +150,25 @@
                     </p>
                 </div>
 
-                <div class="col-md-4 col-lg-4 text-md-end">
-                    <a href="<?= base_url('raport') ?>" class="btn btn-warning rounded-pill px-4 py-2 fw-bold shadow-sm d-inline-flex align-items-center gap-2 text-dark">
-                        <i class="bi bi-file-earmark-bar-graph-fill fs-5"></i>
-                        <span>Raport PSAS & PSAT</span>
-                    </a>
+                <div class="col-md-5 col-lg-5 text-md-end">
+                    <div class="d-inline-flex flex-wrap justify-content-md-end align-items-center gap-2">
+                        <button type="button" id="btnLihatHeaderFoto"
+                            class="btn btn-sm rounded-pill px-3 py-2 fw-semibold wk-header-action-pill <?= $header_foto_url === '' ? 'd-none' : '' ?>"
+                            data-bs-toggle="modal" data-bs-target="#modalLihatHeaderKelas"
+                            title="Lihat foto header kelas ukuran penuh">
+                            <i class="bi bi-arrows-fullscreen"></i>
+                        </button>
+                        <button type="button"
+                            class="btn btn-sm rounded-pill px-3 py-2 fw-semibold wk-header-action-pill d-inline-flex align-items-center gap-1"
+                            data-bs-toggle="modal" data-bs-target="#modalUploadHeaderKelas">
+                            <i class="bi bi-camera-fill"></i>
+                            <span id="wkBtnHeaderLabel"><?= $header_foto_url !== '' ? 'Ganti Header' : 'Foto Header' ?></span>
+                        </button>
+                        <a href="<?= base_url('raport') ?>" class="btn btn-warning rounded-pill px-4 py-2 fw-bold shadow-sm d-inline-flex align-items-center gap-2 text-dark">
+                            <i class="bi bi-file-earmark-bar-graph-fill fs-5"></i>
+                            <span>Raport PSAS & PSAT</span>
+                        </a>
+                    </div>
                 </div>
             </div>
 
@@ -69,6 +191,10 @@
                     <a href="<?= base_url('walikelas/progress_nilai') ?>" class="btn btn-sm btn-outline-light rounded-pill px-3 py-1 bg-white bg-opacity-10 border-white border-opacity-25 text-white fw-medium d-inline-flex align-items-center gap-1">
                         <i class="bi bi-graph-up"></i>
                         <span>Progress Nilai</span>
+                    </a>
+                    <a href="<?= base_url('walikelas/portofolio') ?>" class="btn btn-sm btn-outline-light rounded-pill px-3 py-1 bg-white bg-opacity-10 border-white border-opacity-25 text-white fw-medium d-inline-flex align-items-center gap-1">
+                        <i class="bi bi-collection-fill"></i>
+                        <span>Rekap Portofolio</span>
                     </a>
                     <div class="btn-group">
                         <button type="button" class="btn btn-sm btn-outline-light rounded-pill px-3 py-1 bg-white bg-opacity-10 border-white border-opacity-25 text-white fw-medium dropdown-toggle d-inline-flex align-items-center gap-1" data-bs-toggle="dropdown" aria-expanded="false">
@@ -417,23 +543,44 @@
                 <div class="card-body px-3 px-md-4 pt-2">
                     <?php if (!empty($jurnal_terbaru)): ?>
                         <div class="timeline-activity">
-                            <?php foreach ($jurnal_terbaru as $jt): ?>
-                                <div class="d-flex gap-3 pb-3 mb-2 border-bottom border-light">
+                            <?php $jt_count = count($jurnal_terbaru); foreach ($jurnal_terbaru as $jt_idx => $jt):
+                                $jt_nama = trim((string) ($jt->nama_siswa ?? 'Siswa'));
+                                $jt_words = preg_split('/\s+/', $jt_nama);
+                                $jt_init = strtoupper(substr($jt_words[0] ?? 'S', 0, 1) . (isset($jt_words[1]) ? substr($jt_words[1], 0, 1) : ''));
+                                $jt_foto = (!empty($jt->foto_siswa) && file_exists(FCPATH . 'assets/foto_siswa/' . $jt->foto_siswa))
+                                    ? base_url('assets/foto_siswa/' . $jt->foto_siswa) : '';
+                                $jt_catatan_raw = trim(preg_replace('/\s+/', ' ', strip_tags((string) ($jt->catatan ?? ''))));
+                                $jt_catatan = $jt_catatan_raw !== '' ? mb_strimwidth($jt_catatan_raw, 0, 150, '...') : '';
+                                $is_last_jt = ($jt_idx === $jt_count - 1);
+                            ?>
+                                <div class="d-flex align-items-start gap-3 <?= $is_last_jt ? 'pb-1' : 'pb-3 mb-3 border-bottom' ?>" style="border-color: #f1f5f9 !important;">
                                     <div class="flex-shrink-0">
-                                        <div class="bg-primary bg-opacity-10 text-primary rounded-circle d-flex align-items-center justify-content-center" style="width: 36px; height: 36px;">
-                                            <i class="bi bi-chat-left-text-fill small"></i>
-                                        </div>
+                                        <?php if ($jt_foto !== ''): ?>
+                                            <img src="<?= htmlspecialchars($jt_foto) ?>" alt="" loading="lazy"
+                                                 class="rounded-circle border" style="width: 38px; height: 38px; object-fit: cover;">
+                                        <?php else: ?>
+                                            <div class="bg-primary bg-opacity-10 text-primary rounded-circle d-flex align-items-center justify-content-center fw-bold"
+                                                 style="width: 38px; height: 38px; font-size: 0.78rem;">
+                                                <?= htmlspecialchars($jt_init) ?>
+                                            </div>
+                                        <?php endif; ?>
                                     </div>
-                                    <div class="flex-grow-1">
-                                        <div class="d-flex justify-content-between align-items-center mb-1">
-                                            <span class="fw-bold text-dark small"><?= htmlspecialchars($jt->nama_siswa) ?></span>
-                                            <span class="text-muted" style="font-size: 0.7rem;">
-                                                <i class="bi bi-clock me-1"></i><?= date('d M Y, H:i', strtotime($jt->tanggal)) ?>
+                                    <div class="flex-grow-1" style="min-width: 0;">
+                                        <div class="d-flex justify-content-between align-items-center gap-2 mb-1">
+                                            <span class="fw-bold text-dark small text-truncate"><?= htmlspecialchars($jt_nama) ?></span>
+                                            <span class="text-muted flex-shrink-0" style="font-size: 0.72rem;">
+                                                <i class="bi bi-clock me-1"></i><?= !empty($jt->tanggal) ? date('d M Y, H:i', strtotime($jt->tanggal)) : '-' ?>
                                             </span>
                                         </div>
-                                        <p class="text-muted mb-0 small text-truncate-2" style="white-space: pre-wrap; font-size: 0.8rem;">
-                                            <?= htmlspecialchars(mb_strimwidth($jt->catatan, 0, 160, '...')) ?>
-                                        </p>
+                                        <?php if ($jt_catatan !== ''): ?>
+                                            <p class="text-muted mb-0" style="font-size: 0.82rem; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;"><?= htmlspecialchars($jt_catatan) ?></p>
+                                        <?php elseif (!empty($jt->file_jurnal)): ?>
+                                            <a href="<?= base_url('assets/jurnal/' . $jt->file_jurnal) ?>" target="_blank" class="badge bg-info bg-opacity-10 text-info text-decoration-none rounded-pill px-2 py-1">
+                                                <i class="bi bi-file-earmark-pdf-fill me-1"></i>Lampiran Jurnal PDF
+                                            </a>
+                                        <?php else: ?>
+                                            <p class="text-muted fst-italic mb-0" style="font-size: 0.78rem;">Tidak ada ringkasan catatan.</p>
+                                        <?php endif; ?>
                                     </div>
                                 </div>
                             <?php endforeach; ?>
@@ -1133,5 +1280,350 @@ document.addEventListener('DOMContentLoaded', function() {
         event.target.style.borderBottomWidth = '3px';
       });
     });
+
+    // ===== UPLOAD & ATUR POSISI FOTO HEADER KELAS =====
+    const headerFileInput   = document.getElementById('wkHeaderFileInput');
+    const headerDropzone    = document.getElementById('wkHeaderDropzone');
+    const headerPosSlider   = document.getElementById('wkHeaderPosSlider');
+    const headerPosLabel    = document.getElementById('wkHeaderPosLabel');
+    const previewImg        = document.getElementById('wkPreviewStageImg');
+    const previewScrim      = document.getElementById('wkPreviewStageScrim');
+    const previewFileName   = document.getElementById('wkSelectedFileName');
+    const formUploadHeader  = document.getElementById('formUploadHeaderKelas');
+    const btnSimpanHeader   = document.getElementById('btnSimpanHeaderKelas');
+    const btnHapusHeader    = document.getElementById('btnHapusHeaderKelas');
+    const heroCard          = document.getElementById('wkHeroCard');
+    const heroBgImg         = document.getElementById('wkHeroBgImg');
+    const heroBgScrim       = document.getElementById('wkHeroBgScrim');
+    const btnHeaderLabel    = document.getElementById('wkBtnHeaderLabel');
+    const btnLihatHeader    = document.getElementById('btnLihatHeaderFoto');
+    const lightboxImg       = document.getElementById('wkLightboxHeaderImg');
+
+    let currentHeaderUrl = <?= json_encode($header_foto_url) ?>;
+    let selectedFileObj  = null;
+
+    function updatePreviewVisual(imgUrl, posVal) {
+        const posStr = posVal + '%';
+        if (headerPosLabel) headerPosLabel.textContent = posStr;
+        if (previewImg) {
+            if (imgUrl) {
+                previewImg.style.backgroundImage = 'url("' + imgUrl.replace(/"/g, '\\"') + '")';
+                previewImg.style.backgroundPosition = 'center ' + posStr;
+                previewImg.style.display = 'block';
+                if (previewScrim) previewScrim.style.display = 'block';
+            } else {
+                previewImg.style.backgroundImage = '';
+                previewImg.style.display = 'none';
+                if (previewScrim) previewScrim.style.display = 'none';
+            }
+        }
+    }
+
+    function applyHeroHeader(imgUrl, posStr) {
+        currentHeaderUrl = imgUrl || '';
+        if (currentHeaderUrl) {
+            if (heroCard) heroCard.classList.add('has-cover');
+            if (heroBgImg) {
+                heroBgImg.style.backgroundImage = 'url("' + currentHeaderUrl.replace(/"/g, '\\"') + '")';
+                heroBgImg.style.backgroundPosition = 'center ' + (posStr || '50%');
+                heroBgImg.style.display = 'block';
+            }
+            if (heroBgScrim) heroBgScrim.style.display = 'block';
+            if (btnHeaderLabel) btnHeaderLabel.textContent = 'Ganti Header';
+            if (btnLihatHeader) btnLihatHeader.classList.remove('d-none');
+            if (btnHapusHeader) btnHapusHeader.classList.remove('d-none');
+            if (lightboxImg) lightboxImg.src = currentHeaderUrl;
+        } else {
+            if (heroCard) heroCard.classList.remove('has-cover');
+            if (heroBgImg) {
+                heroBgImg.style.backgroundImage = '';
+                heroBgImg.style.display = 'none';
+            }
+            if (heroBgScrim) heroBgScrim.style.display = 'none';
+            if (btnHeaderLabel) btnHeaderLabel.textContent = 'Foto Header';
+            if (btnLihatHeader) btnLihatHeader.classList.add('d-none');
+            if (btnHapusHeader) btnHapusHeader.classList.add('d-none');
+            if (lightboxImg) lightboxImg.src = '';
+        }
+    }
+
+    function handleChosenFile(file) {
+        if (!file) return;
+        const allowed = ['image/jpeg', 'image/png', 'image/webp'];
+        if (allowed.indexOf(file.type) === -1) {
+            if (typeof Swal !== 'undefined') {
+                Swal.fire('Format Tidak Didukung', 'Pilih file foto berformat JPG, PNG, atau WEBP.', 'warning');
+            } else {
+                alert('Pilih file foto berformat JPG, PNG, atau WEBP.');
+            }
+            return;
+        }
+        if (file.size > 5 * 1024 * 1024) {
+            if (typeof Swal !== 'undefined') {
+                Swal.fire('Ukuran Terlalu Besar', 'Ukuran maksimal foto header adalah 5 MB.', 'warning');
+            } else {
+                alert('Ukuran maksimal foto header adalah 5 MB.');
+            }
+            return;
+        }
+        selectedFileObj = file;
+        if (previewFileName) {
+            const sizeKb = Math.round(file.size / 1024);
+            previewFileName.textContent = file.name + ' (' + (sizeKb > 1024 ? (sizeKb / 1024).toFixed(1) + ' MB' : sizeKb + ' KB') + ')';
+            previewFileName.classList.remove('d-none');
+        }
+        const reader = new FileReader();
+        reader.onload = function (ev) {
+            updatePreviewVisual(ev.target.result, headerPosSlider ? headerPosSlider.value : 50);
+        };
+        reader.readAsDataURL(file);
+    }
+
+    if (headerDropzone && headerFileInput) {
+        headerDropzone.addEventListener('click', function () {
+            headerFileInput.click();
+        });
+        headerDropzone.addEventListener('dragover', function (e) {
+            e.preventDefault();
+            headerDropzone.classList.add('is-dragover');
+        });
+        headerDropzone.addEventListener('dragleave', function () {
+            headerDropzone.classList.remove('is-dragover');
+        });
+        headerDropzone.addEventListener('drop', function (e) {
+            e.preventDefault();
+            headerDropzone.classList.remove('is-dragover');
+            if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) {
+                handleChosenFile(e.dataTransfer.files[0]);
+            }
+        });
+        headerFileInput.addEventListener('change', function () {
+            if (this.files && this.files[0]) {
+                handleChosenFile(this.files[0]);
+            }
+        });
+    }
+
+    if (headerPosSlider) {
+        headerPosSlider.addEventListener('input', function () {
+            const posVal = this.value;
+            if (headerPosLabel) headerPosLabel.textContent = posVal + '%';
+            if (previewImg && previewImg.style.display !== 'none') {
+                previewImg.style.backgroundPosition = 'center ' + posVal + '%';
+            }
+        });
+    }
+
+    if (formUploadHeader) {
+        formUploadHeader.addEventListener('submit', function (e) {
+            e.preventDefault();
+            if (!selectedFileObj && !currentHeaderUrl) {
+                if (typeof Swal !== 'undefined') {
+                    Swal.fire('Belum Ada Foto', 'Silakan pilih foto header kelas terlebih dahulu.', 'info');
+                } else {
+                    alert('Silakan pilih foto header kelas terlebih dahulu.');
+                }
+                return;
+            }
+
+            const origHtml = btnSimpanHeader.innerHTML;
+            btnSimpanHeader.disabled = true;
+            btnSimpanHeader.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Menyimpan...';
+
+            const fd = new FormData();
+            if (selectedFileObj) {
+                fd.append('header_foto', selectedFileObj);
+            }
+            fd.append('header_posisi', headerPosSlider ? headerPosSlider.value : '50');
+
+            fetch('<?= base_url('walikelas/upload_header_kelas') ?>', {
+                method: 'POST',
+                body: fd
+            })
+            .then(r => r.json())
+            .then(res => {
+                btnSimpanHeader.disabled = false;
+                btnSimpanHeader.innerHTML = origHtml;
+                if (res.status === 'success') {
+                    selectedFileObj = null;
+                    if (headerFileInput) headerFileInput.value = '';
+                    if (previewFileName) previewFileName.classList.add('d-none');
+                    const freshUrl = res.url + (res.url.indexOf('?') === -1 ? '?v=' : '&v=') + Date.now();
+                    applyHeroHeader(freshUrl, res.posisi);
+                    updatePreviewVisual(freshUrl, parseInt(res.posisi, 10) || 50);
+
+                    const modalEl = document.getElementById('modalUploadHeaderKelas');
+                    if (modalEl && typeof bootstrap !== 'undefined') {
+                        bootstrap.Modal.getOrCreateInstance(modalEl).hide();
+                    }
+                    if (typeof Swal !== 'undefined') {
+                        Swal.fire({ icon: 'success', title: 'Berhasil!', text: res.message, timer: 1800, showConfirmButton: false });
+                    }
+                } else {
+                    if (typeof Swal !== 'undefined') {
+                        Swal.fire('Gagal', res.message || 'Gagal menyimpan foto header.', 'error');
+                    } else {
+                        alert(res.message || 'Gagal menyimpan foto header.');
+                    }
+                }
+            })
+            .catch(() => {
+                btnSimpanHeader.disabled = false;
+                btnSimpanHeader.innerHTML = origHtml;
+                if (typeof Swal !== 'undefined') {
+                    Swal.fire('Error', 'Terjadi kesalahan koneksi saat mengunggah foto.', 'error');
+                } else {
+                    alert('Terjadi kesalahan koneksi saat mengunggah foto.');
+                }
+            });
+        });
+    }
+
+    if (btnHapusHeader) {
+        btnHapusHeader.addEventListener('click', function () {
+            const doDelete = () => {
+                btnHapusHeader.disabled = true;
+                fetch('<?= base_url('walikelas/hapus_header_kelas') ?>', { method: 'POST' })
+                    .then(r => r.json())
+                    .then(res => {
+                        btnHapusHeader.disabled = false;
+                        if (res.status === 'success') {
+                            selectedFileObj = null;
+                            if (headerFileInput) headerFileInput.value = '';
+                            if (headerPosSlider) headerPosSlider.value = 50;
+                            if (previewFileName) previewFileName.classList.add('d-none');
+                            applyHeroHeader('', '50%');
+                            updatePreviewVisual('', 50);
+                            const modalEl = document.getElementById('modalUploadHeaderKelas');
+                            if (modalEl && typeof bootstrap !== 'undefined') {
+                                bootstrap.Modal.getOrCreateInstance(modalEl).hide();
+                            }
+                            if (typeof Swal !== 'undefined') {
+                                Swal.fire({ icon: 'success', title: 'Dihapus', text: res.message, timer: 1600, showConfirmButton: false });
+                            }
+                        } else {
+                            if (typeof Swal !== 'undefined') {
+                                Swal.fire('Gagal', res.message || 'Gagal menghapus foto header.', 'error');
+                            }
+                        }
+                    })
+                    .catch(() => {
+                        btnHapusHeader.disabled = false;
+                    });
+            };
+
+            if (typeof Swal !== 'undefined') {
+                Swal.fire({
+                    title: 'Hapus Foto Header?',
+                    text: 'Tampilan header dashboard akan dikembalikan ke tema gradien default.',
+                    icon: 'warning',
+                    showCancelButton: true,
+                    confirmButtonColor: '#ef4444',
+                    confirmButtonText: 'Ya, Hapus',
+                    cancelButtonText: 'Batal'
+                }).then(result => {
+                    if (result.isConfirmed) doDelete();
+                });
+            } else if (confirm('Hapus foto header kelas?')) {
+                doDelete();
+            }
+        });
+    }
 });
 </script>
+
+<!-- Modal Upload & Atur Foto Header Kelas -->
+<div class="modal fade" id="modalUploadHeaderKelas" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
+            <div class="modal-header border-0 px-4 py-3" style="background: linear-gradient(135deg, #0f172a, #1e3a8a); color: #fff;">
+                <div>
+                    <h6 class="modal-title fw-bold mb-0"><i class="bi bi-image-fill text-warning me-2"></i>Foto Header Kelas <?= htmlspecialchars($rombel->rombel_nama) ?></h6>
+                    <div class="small text-white-50" style="font-size: 0.75rem;">Unggah foto kebersamaan kelas sebagai banner utama dashboard wali kelas</div>
+                </div>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Tutup"></button>
+            </div>
+            <form id="formUploadHeaderKelas" enctype="multipart/form-data">
+                <div class="modal-body p-4">
+                    <!-- Live Banner Preview -->
+                    <div class="mb-3">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <label class="form-label small fw-bold text-muted text-uppercase mb-0">Pratinjau Tampilan Header</label>
+                            <span class="small text-muted">Disarankan foto landscape (rasio 16:5 / lebar)</span>
+                        </div>
+                        <div class="wk-preview-stage shadow-sm">
+                            <div id="wkPreviewStageImg" class="wk-preview-stage-img"
+                                 style="<?= $header_foto_url !== '' ? 'background-image: url(\'' . htmlspecialchars($header_foto_url, ENT_QUOTES, 'UTF-8') . '\'); background-position: center ' . htmlspecialchars($header_posisi_css, ENT_QUOTES, 'UTF-8') . ';' : 'display:none;' ?>"></div>
+                            <div id="wkPreviewStageScrim" class="wk-preview-stage-scrim"
+                                 style="<?= $header_foto_url !== '' ? '' : 'display:none;' ?>"></div>
+                            <div class="position-relative h-100 d-flex flex-column justify-content-end p-3 text-white" style="z-index: 2;">
+                                <div class="mb-1">
+                                    <span class="badge bg-warning text-dark rounded-pill fw-bold" style="font-size: 0.68rem;">
+                                        Kelas <?= htmlspecialchars($rombel->rombel_nama) ?>
+                                    </span>
+                                </div>
+                                <div class="fw-bold fs-5 lh-sm" style="text-shadow: 0 2px 8px rgba(0,0,0,0.45);">Dashboard Wali Kelas</div>
+                                <div class="small text-white-50" style="font-size: 0.72rem;">
+                                    Wali Kelas: <?= htmlspecialchars($wali_guru->guru_namalengkap ?? $this->session->userdata('nama') ?? 'Wali Kelas') ?>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Dropzone File Picker -->
+                    <div class="mb-3">
+                        <input type="file" id="wkHeaderFileInput" name="header_foto" accept="image/jpeg,image/png,image/webp" class="d-none">
+                        <div id="wkHeaderDropzone" class="wk-dropzone">
+                            <i class="bi bi-cloud-arrow-up-fill text-primary fs-2 d-block mb-1"></i>
+                            <div class="fw-bold text-dark small">Klik untuk pilih foto atau seret gambar ke sini</div>
+                            <div class="text-muted" style="font-size: 0.74rem;">Format JPG, PNG, atau WEBP &bull; Ukuran maksimal 5 MB</div>
+                            <div id="wkSelectedFileName" class="badge bg-primary bg-opacity-10 text-primary rounded-pill px-3 py-1 mt-2 d-none"></div>
+                        </div>
+                    </div>
+
+                    <!-- Slider Posisi Vertikal -->
+                    <div class="p-3 rounded-3 bg-light border">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <label for="wkHeaderPosSlider" class="form-label small fw-bold text-dark mb-0">
+                                <i class="bi bi-arrows-vertical text-primary me-1"></i> Atur Posisi Fokus Vertikal Foto
+                            </label>
+                            <span class="badge bg-primary rounded-pill" id="wkHeaderPosLabel"><?= htmlspecialchars($header_posisi_css) ?></span>
+                        </div>
+                        <input type="range" class="form-range" id="wkHeaderPosSlider" name="header_posisi" min="0" max="100" step="5" value="<?= (int) $header_posisi_num ?>">
+                        <div class="d-flex justify-content-between text-muted" style="font-size: 0.7rem;">
+                            <span>Atas (0%)</span>
+                            <span>Tengah (50%)</span>
+                            <span>Bawah (100%)</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer border-0 bg-light px-4 py-3 d-flex justify-content-between">
+                    <button type="button" id="btnHapusHeaderKelas" class="btn btn-sm btn-outline-danger rounded-pill px-3 fw-semibold <?= $header_foto_url === '' ? 'd-none' : '' ?>">
+                        <i class="bi bi-trash3 me-1"></i> Hapus Foto
+                    </button>
+                    <div class="d-flex gap-2 ms-auto">
+                        <button type="button" class="btn btn-sm btn-light border rounded-pill px-3 fw-semibold" data-bs-dismiss="modal">Batal</button>
+                        <button type="submit" id="btnSimpanHeaderKelas" class="btn btn-sm btn-primary rounded-pill px-4 fw-bold shadow-sm">
+                            <i class="bi bi-check-lg me-1"></i> Simpan Header Kelas
+                        </button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Modal Lightbox Foto Header Kelas Penuh -->
+<div class="modal fade" id="modalLihatHeaderKelas" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-xl">
+        <div class="modal-content bg-dark border-0 rounded-4 overflow-hidden shadow-lg">
+            <div class="modal-header border-0 py-2 px-3 text-white">
+                <h6 class="modal-title fw-bold mb-0"><i class="bi bi-image me-2 text-warning"></i>Foto Kelas <?= htmlspecialchars($rombel->rombel_nama) ?></h6>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Tutup"></button>
+            </div>
+            <div class="modal-body p-0 text-center bg-black">
+                <img id="wkLightboxHeaderImg" src="<?= htmlspecialchars($header_foto_url) ?>" alt="Foto Header Kelas" class="img-fluid" style="max-height: 82vh; object-fit: contain;">
+            </div>
+        </div>
+    </div>
+</div>

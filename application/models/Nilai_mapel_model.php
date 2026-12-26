@@ -3,8 +3,60 @@ defined('BASEPATH') or exit('No direct script access allowed');
 
 class Nilai_mapel_model extends CI_Model
 {
-    public function get_siswa_with_nilai($jadwal_id, $rombel_id)
+    private static $_schema_checked = false;
+
+    public function __construct()
     {
+        parent::__construct();
+        $this->load->helper('semester');
+        $this->ensure_semester_schema();
+    }
+
+    /**
+     * Memastikan kolom semester tersedia di tbl_nilai_mapel tanpa menimpa data Ganjil lama.
+     */
+    public function ensure_semester_schema()
+    {
+        if (self::$_schema_checked) {
+            return;
+        }
+        self::$_schema_checked = true;
+
+        if (!$this->db->table_exists('tbl_nilai_mapel')) {
+            return;
+        }
+
+        if (!$this->db->field_exists('semester', 'tbl_nilai_mapel')) {
+            $this->db->query("ALTER TABLE tbl_nilai_mapel ADD COLUMN semester VARCHAR(10) NOT NULL DEFAULT 'Ganjil' AFTER siswa_nim");
+
+            // Lepas unique index lama yang hanya mengikat (jadwal_id, siswa_nim) tanpa semester agar Ganjil & Genap bisa berdampingan
+            $indexes = $this->db->query("SHOW INDEX FROM tbl_nilai_mapel")->result_array();
+            $unique_groups = [];
+            foreach ($indexes as $idx) {
+                $key_name = $idx['Key_name'] ?? '';
+                if ($key_name === '' || $key_name === 'PRIMARY') {
+                    continue;
+                }
+                if ((int) ($idx['Non_unique'] ?? 1) === 0) {
+                    $unique_groups[$key_name][(int) ($idx['Seq_in_index'] ?? 0)] = strtolower((string) ($idx['Column_name'] ?? ''));
+                }
+            }
+
+            foreach ($unique_groups as $key_name => $cols) {
+                ksort($cols);
+                $col_vals = array_values($cols);
+                if ($col_vals === ['jadwal_id', 'siswa_nim'] || $col_vals === ['siswa_nim', 'jadwal_id']) {
+                    @$this->db->query("ALTER TABLE tbl_nilai_mapel DROP INDEX `{$key_name}`");
+                }
+            }
+
+            @$this->db->query("ALTER TABLE tbl_nilai_mapel ADD INDEX idx_nilai_mapel_jadwal_siswa_sem (jadwal_id, siswa_nim, semester)");
+        }
+    }
+
+    public function get_siswa_with_nilai($jadwal_id, $rombel_id, $semester = null)
+    {
+        $sem = normalize_semester_name($semester, get_semester_aktif($this));
         // Cek apakah kolom sikap ada di tabel
         $sikap_exists = $this->db->field_exists('sikap', 'tbl_nilai_mapel');
         
@@ -18,13 +70,18 @@ class Nilai_mapel_model extends CI_Model
         $this->load->model('Siswa_model');
         $subquery = $this->Siswa_model->get_history_subquery($rombel_id);
         $this->db->from("$subquery as s");
-        $this->db->join('tbl_nilai_mapel nm', 's.nim = nm.siswa_nim AND nm.jadwal_id = ' . $this->db->escape($jadwal_id), 'left');
+        $this->db->join(
+            'tbl_nilai_mapel nm',
+            's.nim = nm.siswa_nim AND nm.jadwal_id = ' . $this->db->escape($jadwal_id) . ' AND nm.semester = ' . $this->db->escape($sem),
+            'left'
+        );
         $this->db->order_by('s.nama', 'ASC');
         return $this->db->get()->result_array();
     }
 
-    public function simpan_nilai($data_batch)
+    public function simpan_nilai($data_batch, $semester = null)
     {
+        $default_sem = normalize_semester_name($semester, get_semester_aktif($this));
         // Cek apakah kolom sikap ada di tabel
         $sikap_exists = $this->db->field_exists('sikap', 'tbl_nilai_mapel');
         
@@ -34,15 +91,19 @@ class Nilai_mapel_model extends CI_Model
             if (!$sikap_exists && isset($row['sikap'])) {
                 unset($row['sikap']);
             }
+            $row_sem = normalize_semester_name($row['semester'] ?? null, $default_sem);
+            $row['semester'] = $row_sem;
             
-            // Check if exists
+            // Check if exists for this exact semester
             $this->db->where('jadwal_id', $row['jadwal_id']);
             $this->db->where('siswa_nim', $row['siswa_nim']);
+            $this->db->where('semester', $row_sem);
             $q = $this->db->get('tbl_nilai_mapel');
 
             if ($q->num_rows() > 0) {
                 $this->db->where('jadwal_id', $row['jadwal_id']);
                 $this->db->where('siswa_nim', $row['siswa_nim']);
+                $this->db->where('semester', $row_sem);
                 $this->db->update('tbl_nilai_mapel', $row);
             } else {
                 $this->db->insert('tbl_nilai_mapel', $row);
@@ -52,13 +113,14 @@ class Nilai_mapel_model extends CI_Model
         return $count;
     }
 
-    public function get_subject_grades_by_siswa($nim, $rombel_id)
+    public function get_subject_grades_by_siswa($nim, $rombel_id, $semester = null)
     {
+        $sem = normalize_semester_name($semester, get_semester_aktif($this));
         $this->db->select('j.id as jadwal_id, j.mapel_id, m.nama_mapel, nm.uh1, nm.uh2, nm.uts, nm.uas, nm.tugas1, nm.tugas2, nm.tugas3, nm.tugas4, nm.tugas5, nm.tugas6, nm.tugas7, nm.tugas8, nm.tugas9, nm.tugas10, nm.tugas11, nm.tugas12, nm.tugas13, nm.tugas14, nm.tugas15');
         $this->db->from('tbl_jadwal j');
         $this->db->join('tbl_mapel m', 'j.mapel_id = m.id');
         $safe_nim = $nim ? $this->db->escape_str($nim) : '';
-        $this->db->join('tbl_nilai_mapel nm', "j.id = nm.jadwal_id AND nm.siswa_nim = '{$safe_nim}'", 'left');
+        $this->db->join('tbl_nilai_mapel nm', "j.id = nm.jadwal_id AND nm.siswa_nim = '{$safe_nim}' AND nm.semester = " . $this->db->escape($sem), 'left');
         $this->db->where('j.rombel_id', $rombel_id);
         $this->db->not_like('m.nama_mapel', 'PPP');
         $this->db->not_like('m.nama_mapel', 'Pembiasaan');
@@ -66,8 +128,9 @@ class Nilai_mapel_model extends CI_Model
         return $this->db->get()->result_array();
     }
 
-    public function get_ssp_summary_by_guru($guru_id)
+    public function get_ssp_summary_by_guru($guru_id, $semester = null)
     {
+        $sem = normalize_semester_name($semester, get_semester_aktif($this));
         // 1. Ambil semua jadwal untuk guru ini
         $this->db->select('j.*, m.nama_mapel, r.rombel_nama');
         $this->db->from('tbl_jadwal j');
@@ -90,8 +153,8 @@ class Nilai_mapel_model extends CI_Model
             $jumlah_tugas = isset($j->jumlah_tugas) && $j->jumlah_tugas > 0 ? (int)$j->jumlah_tugas : 4;
             $jumlah_uh    = isset($j->jumlah_uh) && $j->jumlah_uh > 0 ? (int)$j->jumlah_uh : 2;
 
-            // 2. Ambil nilai siswa untuk jadwal ini
-            $siswa_nilai = $this->get_siswa_with_nilai($j->id, $j->rombel_id);
+            // 2. Ambil nilai siswa untuk jadwal ini pada semester aktif
+            $siswa_nilai = $this->get_siswa_with_nilai($j->id, $j->rombel_id, $sem);
 
             $nilai_90_keatas = 0;
             $total_na = 0;

@@ -46,12 +46,17 @@ class Orangtua extends CI_Controller
 
         // $nim sudah diset diatas
 
-        // Statistik
-        $data['total_poin'] = 0; // Default 0 jika tidak ada pelanggaran
+        // Statistik (Poin pelanggaran aktif per semester berjalan — history tetap tampil di recent_pelanggaran)
+        $this->load->helper('semester');
+        $this->load->model('Pelanggaran_model');
+        $ortu_sem_aktif = get_semester_aktif($this);
+        $data['total_poin'] = 0; // Default 0 jika tidak ada pelanggaran pada semester aktif
         $poin_data = $this->Siswa_model->get_point($nim);
         if ($poin_data && $poin_data->num_rows() > 0) {
             foreach ($poin_data->result() as $p) {
-                $data['total_poin'] += $p->pelanggaran_point;
+                if (!isset($p->semester) || $p->semester === $ortu_sem_aktif) {
+                    $data['total_poin'] += (int) $p->pelanggaran_point;
+                }
             }
         }
 

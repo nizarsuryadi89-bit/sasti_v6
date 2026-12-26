@@ -3,12 +3,17 @@ $nama_siswa = $siswa['nama'] ?? 'Siswa';
 $nim_siswa = $siswa['nim'] ?? '-';
 $nisn_siswa = $siswa['nisn'] ?? '-';
 $kelas_siswa = $siswa['rombel_nama'] ?? ($siswa['kelas'] ?? '-');
-$foto_url = (!empty($siswa['foto']) && file_exists(FCPATH . 'assets/images/siswa/' . $siswa['foto']))
-    ? base_url('assets/images/siswa/' . $siswa['foto'])
-    : '';
+$foto_url = '';
+if (!empty($siswa['foto'])) {
+    if (file_exists(FCPATH . 'assets/foto_siswa/' . $siswa['foto'])) {
+        $foto_url = base_url('assets/foto_siswa/' . $siswa['foto']);
+    } elseif (file_exists(FCPATH . 'assets/images/siswa/' . $siswa['foto'])) {
+        $foto_url = base_url('assets/images/siswa/' . $siswa['foto']);
+    }
+}
 $total_poin_reward = 0;
 foreach ($reward_all as $rw) {
-    $total_poin_reward += (int) ($rw->point ?? 0);
+    $total_poin_reward += (int) ($rw->reward_point ?? ($rw->point ?? 0));
 }
 ?>
 <!DOCTYPE html>
@@ -60,7 +65,10 @@ foreach ($reward_all as $rw) {
                 </div>
             </div>
         </div>
-        <div class="no-print d-flex gap-2">
+        <div class="no-print d-flex flex-wrap gap-2">
+            <a href="<?= base_url('walikelas/portofolio') ?>" target="_top" class="btn btn-outline-light btn-sm rounded-pill px-3 fw-semibold">
+                <i class="bi bi-collection-fill me-1"></i> Rekap Semua Siswa
+            </a>
             <button type="button" onclick="window.print()" class="btn btn-light btn-sm rounded-pill px-3 fw-bold text-primary shadow-sm">
                 <i class="bi bi-printer-fill me-1"></i> Cetak Portofolio (PDF)
             </button>
@@ -211,12 +219,16 @@ foreach ($reward_all as $rw) {
                         </tr>
                     </thead>
                     <tbody>
-                        <?php $rn = 1; foreach ($reward_all as $rw): ?>
+                        <?php $rn = 1; foreach ($reward_all as $rw):
+                            $rw_nama = $rw->reward_nama ?? ($rw->nama_reward ?? ($rw->keterangan ?? 'Prestasi Siswa'));
+                            $rw_tgl  = $rw->reward_tgl ?? ($rw->tanggal ?? '');
+                            $rw_pt   = (int) ($rw->reward_point ?? ($rw->point ?? 0));
+                        ?>
                             <tr>
                                 <td class="text-center text-muted"><?= $rn++ ?></td>
-                                <td class="fw-semibold"><?= htmlspecialchars($rw->nama_reward ?? ($rw->keterangan ?? 'Prestasi Siswa')) ?></td>
-                                <td class="small text-muted"><?= !empty($rw->tanggal) ? date('d M Y', strtotime($rw->tanggal)) : '-' ?></td>
-                                <td class="text-center"><span class="badge bg-success bg-opacity-10 text-success">+<?= (int) ($rw->point ?? 0) ?></span></td>
+                                <td class="fw-semibold"><?= htmlspecialchars($rw_nama) ?></td>
+                                <td class="small text-muted"><?= !empty($rw_tgl) ? date('d M Y', strtotime($rw_tgl)) : '-' ?></td>
+                                <td class="text-center"><span class="badge bg-success bg-opacity-10 text-success">+<?= $rw_pt ?></span></td>
                             </tr>
                         <?php endforeach; ?>
                     </tbody>

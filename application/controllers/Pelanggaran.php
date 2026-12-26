@@ -106,6 +106,7 @@ class Pelanggaran extends CI_Controller
 
     function rekap_pelanggaran()
     {
+        $this->load->helper('semester');
         $this->load->model('Pelanggaran_model');
         $this->load->model('Guru_model');
         $kelas = $this->input->get('kelas');
@@ -116,10 +117,20 @@ class Pelanggaran extends CI_Controller
         $get_tanggal = $this->input->get('tanggal');
         $tanggal = ($get_tanggal !== NULL) ? $get_tanggal : $default_tahun;
 
-        if ($kelas) {
-            $rekap = $this->Pelanggaran_model->get_rekap_pelanggaran_by_kelas($kelas, $tanggal)->result();
+        $semester_aktif = get_semester_aktif($this);
+        $get_semester = trim((string) $this->input->get('semester'));
+        if ($get_semester === 'all') {
+            $semester_filter = 'all';
+        } elseif ($get_semester !== '') {
+            $semester_filter = normalize_semester_name($get_semester, $semester_aktif);
         } else {
-            $rekap = $this->Pelanggaran_model->get_rekap_pelanggaran($tanggal)->result();
+            $semester_filter = $semester_aktif;
+        }
+
+        if ($kelas) {
+            $rekap = $this->Pelanggaran_model->get_rekap_pelanggaran_by_kelas($kelas, $tanggal, $semester_filter)->result();
+        } else {
+            $rekap = $this->Pelanggaran_model->get_rekap_pelanggaran($tanggal, $semester_filter)->result();
         }
 
         $list_tahun = $this->db->get('tbl_tahunajaran')->result();
@@ -140,11 +151,13 @@ class Pelanggaran extends CI_Controller
                 $end = $tanggal . '-12-31';
             }
         }
-        $top_types = $this->Pelanggaran_model->get_top_pelanggaran_types($start, $end, $kelas, 10)->result();
+        $top_types = $this->Pelanggaran_model->get_top_pelanggaran_types($start, $end, $kelas, 10, $semester_filter)->result();
 
         $data = array(
             'kelas' => $kelas,
             'tanggal' => $tanggal,
+            'semester_filter' => $semester_filter,
+            'semester_aktif' => $semester_aktif,
             'active_tahun' => $active_tahun ? $active_tahun->tahun_ajaran : 'Semua Tahun',
             'list_tahun' => $list_tahun,
             'rombel' => $this->Guru_model->rombel_walikelas()->result(),
@@ -158,6 +171,7 @@ class Pelanggaran extends CI_Controller
 
     function cetak_rekap_pelanggaran()
     {
+        $this->load->helper('semester');
         $this->load->model('Pelanggaran_model');
         $this->load->model('Guru_model');
         $kelas = $this->input->get('kelas');
@@ -168,10 +182,20 @@ class Pelanggaran extends CI_Controller
         $get_tanggal = $this->input->get('tanggal');
         $tanggal = ($get_tanggal !== NULL) ? $get_tanggal : $default_tahun;
 
-        if ($kelas) {
-            $rekap = $this->Pelanggaran_model->get_rekap_pelanggaran_by_kelas($kelas, $tanggal)->result();
+        $semester_aktif = get_semester_aktif($this);
+        $get_semester = trim((string) $this->input->get('semester'));
+        if ($get_semester === 'all') {
+            $semester_filter = 'all';
+        } elseif ($get_semester !== '') {
+            $semester_filter = normalize_semester_name($get_semester, $semester_aktif);
         } else {
-            $rekap = $this->Pelanggaran_model->get_rekap_pelanggaran($tanggal)->result();
+            $semester_filter = $semester_aktif;
+        }
+
+        if ($kelas) {
+            $rekap = $this->Pelanggaran_model->get_rekap_pelanggaran_by_kelas($kelas, $tanggal, $semester_filter)->result();
+        } else {
+            $rekap = $this->Pelanggaran_model->get_rekap_pelanggaran($tanggal, $semester_filter)->result();
         }
 
         // Siapkan data top pelanggaran untuk diagram
@@ -190,7 +214,7 @@ class Pelanggaran extends CI_Controller
                 $end = $tanggal . '-12-31';
             }
         }
-        $top_types = $this->Pelanggaran_model->get_top_pelanggaran_types($start, $end, $kelas, 10)->result();
+        $top_types = $this->Pelanggaran_model->get_top_pelanggaran_types($start, $end, $kelas, 10, $semester_filter)->result();
 
         $this->db->select_min('b.pelanggaran_tgl', 'min_tgl');
         $this->db->select_max('b.pelanggaran_tgl', 'max_tgl');
@@ -205,6 +229,9 @@ class Pelanggaran extends CI_Controller
         }
         if (!empty($kelas)) {
             $this->db->where('a.rombel_id', $kelas);
+        }
+        if ($semester_filter !== 'all' && $this->Pelanggaran_model->has_semester_column()) {
+            $this->db->where('b.semester', $semester_filter);
         }
         
         $range_tgl = $this->db->get()->row();
@@ -273,15 +300,22 @@ class Pelanggaran extends CI_Controller
                 return;
             }
 
-            // Ambil pelanggaran dan reward siswa
-            $pelanggaran_siswa = $this->Pelanggaran_model->get_pelanggaran_siswa_period($username, $start, $end)->result();
+            // Ambil seluruh riwayat pelanggaran & reward siswa pada tahun ajaran (history tetap utuh)
+            $this->load->helper('semester');
+            $sem_aktif = get_semester_aktif($this);
+            $pelanggaran_siswa = $this->Pelanggaran_model->get_pelanggaran_siswa_period($username, $start, $end, 'all')->result();
             $reward_siswa = $this->Pelanggaran_model->get_reward_siswa_period($username, $start, $end)->result();
 
-            // Hitung total poin
+            // Poin pelanggaran aktif dihitung hanya untuk semester aktif (mulai 0 di semester baru), history tetap tampil
             $total_pelanggaran = 0;
+            $total_pelanggaran_history = 0;
             $total_reward = 0;
             foreach ($pelanggaran_siswa as $p) {
-                $total_pelanggaran += (int) $p->pelanggaran_point;
+                $pt = (int) $p->pelanggaran_point;
+                $total_pelanggaran_history += $pt;
+                if (($p->semester ?? 'Ganjil') === $sem_aktif) {
+                    $total_pelanggaran += $pt;
+                }
             }
             foreach ($reward_siswa as $r) {
                 $total_reward += (int) $r->reward_point;
@@ -292,9 +326,11 @@ class Pelanggaran extends CI_Controller
                 'siswa' => $siswa,
                 'tahun_id' => $tahun_id,
                 'tahunajaran_list' => $tahunajaran_list,
+                'semester_aktif' => $sem_aktif,
                 'pelanggaran_siswa' => $pelanggaran_siswa,
                 'reward_siswa' => $reward_siswa,
                 'total_pelanggaran' => $total_pelanggaran,
+                'total_pelanggaran_history' => $total_pelanggaran_history,
                 'total_reward' => $total_reward,
             );
 

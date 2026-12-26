@@ -2230,6 +2230,17 @@ class Mobile extends CI_Controller
 
         // Simpan pelanggaran jika ada
         if (!empty($pelanggaran_batch)) {
+            $this->load->helper('semester');
+            $this->load->model('Pelanggaran_model');
+            if ($this->db->field_exists('semester', 'tbl_pelanggaran_siswa')) {
+                $sem_aktif_mob = get_semester_aktif($this);
+                foreach ($pelanggaran_batch as &$pb_row) {
+                    if (empty($pb_row['semester'])) {
+                        $pb_row['semester'] = $sem_aktif_mob;
+                    }
+                }
+                unset($pb_row);
+            }
             $this->db->insert_batch('tbl_pelanggaran_siswa', $pelanggaran_batch);
         }
 
@@ -2361,6 +2372,8 @@ class Mobile extends CI_Controller
             $point = $kasus ? $kasus->point_3 : 0;
         }
 
+        $this->load->helper('semester');
+        $this->load->model('Pelanggaran_model');
         $data = [
             'nim' => $nim,
             'pelanggaran_id' => $pelanggaran_id,
@@ -2370,6 +2383,9 @@ class Mobile extends CI_Controller
             'pelanggaran_tgl' => $tanggal,
             'update_data' => date('Y-m-d H:i:s')
         ];
+        if ($this->db->field_exists('semester', 'tbl_pelanggaran_siswa')) {
+            $data['semester'] = get_semester_aktif($this);
+        }
 
         if ($this->db->insert('tbl_pelanggaran_siswa', $data)) {
             // WA Notification
@@ -3407,6 +3423,8 @@ class Mobile extends CI_Controller
             }
         }
 
+        $this->load->helper('semester');
+        $this->load->model('Pelanggaran_model');
         $data = [
             'nim' => $nim,
             'pelanggaran_tgl' => $tanggal,
@@ -3417,6 +3435,9 @@ class Mobile extends CI_Controller
             'tahun_id' => $tahun_id,
             'keterangan' => 'Dari Aplikasi Mobile'
         ];
+        if ($this->db->field_exists('semester', 'tbl_pelanggaran_siswa')) {
+            $data['semester'] = get_semester_aktif($this);
+        }
 
         if ($this->db->insert('tbl_pelanggaran_siswa', $data)) {
             // Get student info for response
